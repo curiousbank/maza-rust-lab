@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise all three ML-DSA spending profiles on a disposable offline MAZA node."""
+"""Exercise a real ML-DSA-65 spend on one disposable, offline MAZA research node."""
 import argparse
 import hashlib
 import os
@@ -29,7 +29,8 @@ def check(condition, message):
 
 
 class PrivateNode(LocalRPC):
-    def __init__(self, binary, directory):
+    def __init__(self, binary, directory, tor_options=()):
+        self.tor = bool(tor_options)
         self.data = directory / "chain"
         self.data.mkdir(mode=0o700)
         with socket.socket() as sock:
@@ -37,7 +38,7 @@ class PrivateNode(LocalRPC):
             self.port = sock.getsockname()[1]
         self.args = [binary, "-pqregtest", "-datadir=" + str(self.data),
                      "-rpcport=" + str(self.port), "-assumevalid=" + GENESIS, "-listen=0", "-connect=0",
-                     "-dnsseed=0", "-listenonion=0", "-upnp=0", "-par=1", "-printtoconsole=0"]
+                     "-dnsseed=0", "-listenonion=0", "-upnp=0", "-par=1", "-printtoconsole=0", *tor_options]
 
     def start(self):
         self.process = subprocess.Popen(self.args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
@@ -47,11 +48,12 @@ class PrivateNode(LocalRPC):
                 try:
                     if self.rpc("getblockhash", 0) == GENESIS:
                         check(self.rpc("getblockchaininfo")["chain"] == "pqregtest", "wrong chain")
-                        check(self.rpc("getnetworkinfo")["networkactive"] is False, "P2P active")
+                        check(self.rpc("getnetworkinfo")["networkactive"] == self.tor, "wrong network mode")
                         log = (self.data / "pqregtest/debug.log").read_text()
                         check("Validating signatures for all blocks." in log, "assumevalid override was honored")
-                        self.rpc("setnetworkactive", True)
-                        check(self.rpc("getnetworkinfo")["networkactive"] is False, "P2P reactivation")
+                        if not self.tor:
+                            self.rpc("setnetworkactive", True)
+                            check(self.rpc("getnetworkinfo")["networkactive"] is False, "P2P reactivation")
                         return
                 except (OSError, RpcError):
                     pass
@@ -69,6 +71,7 @@ class PrivateNode(LocalRPC):
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+
 
 
 def changed_block(original, signed, invalid, txid):

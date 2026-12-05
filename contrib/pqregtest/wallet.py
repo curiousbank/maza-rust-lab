@@ -2,15 +2,17 @@
 """MAZA research wallet. Choose a signature profile, receive test coins and sign a payment."""
 import argparse
 import getpass
+import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 from protocol import (COIN, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
-                      receiving_program, signature_context, spki_prefix)
+                      receiving_program, record_script, read_record, signature_context, spki_prefix)
 from rpc import LocalRPC, RpcError, private_bytes
 
 
@@ -95,7 +97,18 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     value = int(output["value"] * COIN)
     if args.fee_payus >= value:
         raise ValueError("Fee must be smaller than the selected output")
-    spend = SingleInputSpend(args.txid, value - args.fee_payus, destination(args.to), vout=args.vout)
+    record = None
+    if args.message is not None:
+        record = record_script("message", args.message.encode())
+    elif args.inscribe:
+        with os.fdopen(os.open(args.inscribe, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                raise ValueError("Choose a regular file for the inscription")
+            content = f.read(81)
+            if len(content) > 80:
+                raise ValueError("File exceeds the inscription envelope; the file will not fit")
+            record = record_script("file", content, args.media_type.encode("ascii"))
+    spend = SingleInputSpend(args.txid, value - args.fee_payus, destination(args.to), vout=args.vout, record=record)
     digest = spend.digest(destination(sender), value)
     # OpenSSL's one-shot ML-DSA signer needs a seekable digest input.
     with tempfile.NamedTemporaryFile() as message:
@@ -119,19 +132,45 @@ def main():
     new.add_argument("--level", type=int, choices=KEY_BYTES, help="signature profile; default 65")
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
     pay = sub.add_parser("spend", help="send one entire output minus an explicit fee; prints signed hex unless --submit")
+    read = sub.add_parser("read", help="read public messages and inscriptions by transaction ID")
     for cmd in (new, receive, pay):
         cmd.add_argument("--key", required=True, type=Path)
-    pay.add_argument("--datadir", required=True, type=Path, help="parent of the local pqregtest directory")
-    pay.add_argument("--rpcport", type=int, default=28443)
-    pay.add_argument("--txid", required=True, type=txid)
+    for cmd in (pay, read):
+        cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local pqregtest directory")
+        cmd.add_argument("--rpcport", type=int, default=28443)
+        cmd.add_argument("--txid", required=True, type=txid)
+    read.add_argument("--block", type=txid, help="containing block hash for nodes without a transaction index")
     pay.add_argument("--vout", type=int, required=True)
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
+    payload = pay.add_mutually_exclusive_group()
+    payload.add_argument("--message", help="public UTF-8 text, up to 75 bytes")
+    payload.add_argument("--inscribe", metavar="FILE", type=Path, help="embed a small file verbatim")
+    pay.add_argument("--media-type", default="application/octet-stream")
     pay.add_argument("--submit", action="store_true", help="broadcast to the verified local research chain")
     args = p.parse_args()
-    if args.cmd == "spend":
+    if args.cmd in ("read", "spend"):
         node = LocalRPC(args.datadir, args.rpcport)
         node.verify_chain()
+    if args.cmd == "read":
+        params = [args.txid, True] + ([args.block] if args.block else [])
+        result = []
+        for out in node.rpc("getrawtransaction", *params)["vout"]:
+            try:
+                record = read_record(bytes.fromhex(out["scriptPubKey"]["hex"]))
+            except ValueError:
+                result.append({"vout": out["n"], "kind": "invalid"})
+                continue
+            if record:
+                kind, media, content = record
+                item = {"vout": out["n"], "kind": kind}
+                if kind == "message":
+                    item["text"] = content.decode()
+                else:
+                    item.update(media_type=media.decode(), hex=content.hex())
+                result.append(item)
+        print(json.dumps(result, ensure_ascii=True))
+        return
     if args.cmd == "new" and args.level is None:
         if sys.stdin.isatty() and not args.passphrase_stdin:
             print("Signing profile: 44 compact | 65 balanced | 87 highest ML-DSA category", file=sys.stderr)

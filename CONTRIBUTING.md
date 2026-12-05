@@ -1,8 +1,10 @@
-# Maintaining the quantum reference
+# Contributing to the Pinball Protocols research fork
 
-Start from the upstream 0.16.4 tag. Keep each change necessary for the offline research chain, its wallet or reproducible builds. Keep transport experiments, application protocols and Rust development in the development fork.
+Before pushing code, read the entire staged diff as a maintainer. Check that each changed file serves the feature, names describe what the code does, and an existing implementation cannot do the same job more simply. Remove abandoned paths and generated editor or build files. Explain decisions that affect the wire format, compatibility or recovery.
 
-Review the entire staged diff, including generated files and vendored changes. Run both [native tests](doc/pqregtest.md#build-and-run) on the exact candidate. Compare the original network parameters and the upstream wallet, RPC, GUI, Tor and secp256k1 sources against 0.16.4. Have a second reviewer examine security-sensitive changes. Record the build, test scope and remaining limits before publishing.
+Run the affected public commands from a clean build. Changes to signing, addresses or records should pass the native spending demo, the wallet and recovery tests, and the published interoperability vectors. For transport changes, verify a payment and its record from a second node across an actual Tor v3 circuit. For a source release, check that the packaged files match the reviewed revision. The [research guide](doc/pqregtest.md) gives the commands.
+
+For a security-sensitive change, have a separate reviewer inspect the exact candidate before publication. Record the revision, what was tested and any limits in the release notes so another developer can reproduce the result.
 
 ## Upstream contribution guide
 

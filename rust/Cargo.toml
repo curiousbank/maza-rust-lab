@@ -1,0 +1,8 @@
+[package]
+name = "maza-record"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+publish = false
+license = "MIT"
+description = "Offline reader for a Pinball Protocols research transaction output"

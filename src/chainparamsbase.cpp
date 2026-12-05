@@ -20,7 +20,10 @@ void AppendParamsHelpMessages(std::string& strUsage, bool debugHelp)
 {
     strUsage += HelpMessageGroup(_("Chain selection options:"));
     strUsage += HelpMessageOpt("-testnet", _("Use the test chain"));
-    strUsage += HelpMessageOpt("-pqregtest", _("Use the isolated ML-DSA research chain."));
+    strUsage += HelpMessageOpt("-pqregtest", _("Use the private ML-DSA research chain (offline by default)."));
+    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -pqregtest with a loopback P2P listener."));
+    strUsage += HelpMessageOpt("-pqpeer=<onion>", _("Dial this v3 onion through local Tor; may be repeated."));
+    strUsage += HelpMessageOpt("-pqsocksport=<port>", _("Local Tor SOCKS port on 127.0.0.1 (default 9050)."));
     if (debugHelp) {
         strUsage += HelpMessageOpt("-regtest", "Enter regression test mode, which uses a special chain in which blocks can be solved instantly. "
                                    "This is intended for regression testing tools and app development.");

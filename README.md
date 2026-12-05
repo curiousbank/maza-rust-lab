@@ -1,6 +1,8 @@
-# MAZA Core 0.16.4 · quantum wallet reference
+# MAZA Rust and Tor development lab
 
-This Pinball Protocols experiment by Whalebone and **#HAPPYTIMEDEPT** adds an opt-in, offline research chain to [MAZA Core 0.16.4](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430). A terminal wallet creates encrypted keys, receives test coins, and signs payments. The reference node validates those payments using ML-DSA. Public MAZA and existing balances continue to use their original rules.
+A public development fork by Whalebone and **#HAPPYTIMEDEPT**. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and provides a first Rust component.
+
+The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. Payments can carry public messages or small inline file inscriptions. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.
 
 ## Choose a signature profile
 
@@ -12,13 +14,13 @@ Choose when creating a key. Its address commits to the required profile. Each ne
 | **ML-DSA-65 · balanced (default)** | **3** | **1,952** | **3,309** | **5,261** |
 | ML-DSA-87 · highest ML-DSA category | 5 | 2,592 | 4,627 | 7,219 |
 
-¹ Raw witness key plus signature, before encoding overhead. A transaction with several inputs pays this cost for each. ML-DSA-87 costs about 37% more bytes per input than 65. The category describes the signature primitive. Key commitments and transaction digests in this experiment are 256-bit hashes. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Encoding sizes](https://www.rfc-editor.org/rfc/rfc9881.html#appendix-B)
+¹ Raw witness key plus signature, before encoding overhead. A transaction with several inputs pays this cost for each. ML-DSA-87 costs about 37% more bytes per input than 65. The category describes the signature primitive. Key commitments and transaction digests in this experiment are 256-bit hashes. Tor v3 uses a separate Ed25519 service identity. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Encoding sizes in RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html#appendix-B)
 
-## Run it locally
+## Try it
 
-[Build the headless node, create a key and send an offline payment](doc/pqregtest.md). The C++ node uses the vendored mldsa-native verifier. The Python wallet signs with OpenSSL 3.5 or later. Each public test vector includes the address, digest, signature and transaction identifiers. [Public vectors](contrib/pqregtest/vectors.json)
+[Build the node and run the wallet](doc/pqregtest.md#build-and-run) · [Send and read an inscription](doc/pqregtest.md#messages-and-inscriptions) · [Connect two nodes over Tor](doc/pqregtest.md#tor-v3-peering)
 
-The earlier combined lab with Tor v3, messages and inscriptions remains available as [pq-lab-v0.2.0](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0). Development of those features and the Rust port belongs in the separate development fork. This reference targets reproducible comparison with 0.16.4.
+The C++ node verifies with the vendored, portable mldsa-native library. The Python wallet signs through OpenSSL 3.5 or later. The first Rust tool reads a message or file record from an output script entirely offline. The node and validator are C++, and signing stays in the Python/OpenSSL wallet. [Build and test the Rust reader](doc/pqregtest.md#rust-record-reader). The node remains derived from [MAZA Core 0.16.4](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430). [Protocol and Rust porting notes](doc/pqregtest.md#consensus-and-portability) · [Public test vectors](contrib/pqregtest/vectors.json)
 
 ## Upstream project notes
 

@@ -114,6 +114,8 @@ struct CSerializedNetMsg
 };
 
 class NetEventsInterface;
+bool IsPQOnionPeer(const std::string& name);
+
 class CConnman
 {
 public:

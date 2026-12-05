@@ -1,5 +1,6 @@
-"""Wire format for the MAZA quantum-reference payment."""
+"""Wire format for the private MAZA payment and record experiment."""
 import hashlib
+import re
 import struct
 import sys
 from pathlib import Path
@@ -30,13 +31,17 @@ def sized(data):
 
 class SingleInputSpend:
     """One input, one output, fixed SIGHASH_ALL. Amounts are integer payus."""
-    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0):
+    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None):
         self.outpoint = bytes.fromhex(previous_id)[::-1] + u32(vout)
         self.input = self.outpoint + sized(script_sig) + u32(0xffffffff)
         self.outputs = u64(amount) + sized(destination)
+        self.output_count = 1
+        if record is not None:
+            self.outputs += u64(0) + sized(record)
+            self.output_count += 1
 
     def encode(self, witness=None):
-        body = b"\1" + self.input + b"\1" + self.outputs
+        body = b"\1" + self.input + bytes([self.output_count]) + self.outputs
         if witness is None:
             return u32(2) + body + u32(0)
         return (u32(2) + b"\0\1" + body + bytes([len(witness)]) +
@@ -53,6 +58,8 @@ class SingleInputSpend:
 KEY_BYTES = {44: 1312, 65: 1952, 87: 2592}
 SIGNATURE_BYTES = {44: 2420, 65: 3309, 87: 4627}
 BECH32M = 0x2bc830a3
+RECORD_MAGIC = b"PBQ\x01"
+MIME = re.compile(rb"[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*")
 
 
 def spki_prefix(level):
@@ -92,3 +99,39 @@ def destination(addr):
     if not (len(program) == 32 or (len(program) == 33 and program[0] in (44, 87))):
         raise ValueError("Unknown address profile")
     return b"\x52" + sized(program)
+
+
+def record_script(kind, content, media=b""):
+    if kind == "message":
+        if not content or not content.decode("utf-8").strip():
+            raise ValueError("Enter a nonempty UTF-8 message")
+        payload = RECORD_MAGIC + b"\x01" + content
+    elif kind == "file":
+        if len(media) > 31 or not MIME.fullmatch(media):
+            raise ValueError("Use a lowercase MIME type of at most 31 ASCII bytes")
+        payload = RECORD_MAGIC + b"\x02" + bytes([len(media)]) + media + content
+    else:
+        raise ValueError("Unknown record kind")
+    if len(payload) > 80:
+        raise ValueError(f"Record exceeds the 80-byte envelope by {len(payload)-80} bytes")
+    push = (b"" if len(payload) <= 75 else b"\x4c") + bytes([len(payload)])
+    return b"\x6a" + push + payload
+
+
+def read_record(script):
+    """Decode canonical version-one records. Returned bytes are inert data."""
+    if not script.startswith(b"\x6a") or len(script) < 2:
+        return None
+    offset = 3 if script[1] == 76 else 2
+    payload = script[offset:]
+    if not payload.startswith(RECORD_MAGIC):
+        return None
+    if payload[4:5] == b"\x01":
+        kind, media, content = "message", b"", payload[5:]
+    elif payload[4:5] == b"\x02" and len(payload) >= 6:
+        kind, media, content = "file", payload[6:6+payload[5]], payload[6+payload[5]:]
+    else:
+        raise ValueError("Unknown or truncated record")
+    if record_script(kind, content, media) != script:
+        raise ValueError("Noncanonical record")
+    return kind, media, content

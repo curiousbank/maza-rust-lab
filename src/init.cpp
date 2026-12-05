@@ -746,8 +746,9 @@ bool AppInitServers()
 void InitParameterInteraction()
 {
     if (Params().GetConsensus().pqRegtest) {
-        for (const char* opt : {"-listen", "-discover", "-dnsseed", "-listenonion", "-upnp", "-dns"})
+        for (const char* opt : {"-discover", "-dnsseed", "-listenonion", "-upnp", "-dns"})
             gArgs.ForceSetArg(opt, "0");
+        gArgs.ForceSetArg("-listen", gArgs.GetBoolArg("-pqtor", false) ? "1" : "0");
         gArgs.ForceSetArg("-connect", "0");
         gArgs.ForceSetArg("-assumevalid", "0");
         gArgs.ForceSetArg("-disablewallet", "1");
@@ -927,9 +928,20 @@ bool AppInitParameterInteraction()
             return InitError(_("Prune mode is incompatible with -txindex."));
     }
 
+    const bool researchTor = gArgs.GetBoolArg("-pqtor", false);
+    if ((researchTor && !chainparams.GetConsensus().pqRegtest) ||
+        (!researchTor && (gArgs.IsArgSet("-pqpeer") || gArgs.IsArgSet("-pqsocksport"))))
+        return InitError("-pqtor requires -pqregtest, and -pqpeer/-pqsocksport require -pqtor");
+    if (researchTor) {
+        int32_t port;
+        if (!ParseInt32(gArgs.GetArg("-pqsocksport", "9050"), &port) || port < 1 || port > 65535)
+            return InitError("Invalid local Tor SOCKS port");
+        for (const auto& peer : gArgs.GetArgs("-pqpeer"))
+            if (!IsPQOnionPeer(peer)) return InitError("Expected a bare, checksummed v3 onion peer name");
+    }
     if (chainparams.GetConsensus().pqRegtest) {
-        for (const char* opt : {"-addnode", "-seednode", "-externalip", "-proxy", "-onion", "-rpcallowip", "-rpcbind"})
-            if (gArgs.IsArgSet(opt)) return InitError(strprintf("%s is disabled on the offline PQ research chain", opt));
+        for (const char* opt : {"-addnode", "-seednode", "-externalip", "-proxy", "-onion", "-rpcallowip", "-rpcbind", "-bind", "-whitebind", "-whitelist"})
+            if (gArgs.IsArgSet(opt)) return InitError(strprintf("%s is disabled on the PQ research chain", opt));
     }
 
     // -bind and -whitebind can't be set when not listening
@@ -1350,6 +1362,8 @@ bool AppInitMain()
     // -proxy sets a proxy for all outgoing network traffic
     // -noproxy (or -proxy=0) as well as the empty string can be used to not set a proxy, this is the default
     std::string proxyArg = gArgs.GetArg("-proxy", "");
+    if (chainparams.GetConsensus().pqRegtest && gArgs.GetBoolArg("-pqtor", false))
+        proxyArg = "127.0.0.1:" + gArgs.GetArg("-pqsocksport", "9050");
     SetLimited(NET_TOR);
     if (proxyArg != "" && proxyArg != "0") {
         CService proxyAddr;
@@ -1758,6 +1772,11 @@ bool AppInitMain()
         if (connect.size() != 1 || connect[0] != "0") {
             connOptions.m_specified_outgoing = connect;
         }
+    }
+    if (chainparams.GetConsensus().pqRegtest && gArgs.GetBoolArg("-pqtor", false)) {
+        connOptions.vBinds.push_back(LookupNumeric("127.0.0.1", GetListenPort()));
+        connOptions.m_use_addrman_outgoing = false;
+        connOptions.m_specified_outgoing = gArgs.GetArgs("-pqpeer");
     }
     if (!connman.Start(scheduler, connOptions)) {
         return false;

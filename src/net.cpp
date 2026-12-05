@@ -8,6 +8,7 @@
 #endif
 
 #include <net.h>
+#include <openssl/evp.h>
 
 #include <chainparams.h>
 #include <clientversion.h>
@@ -363,8 +364,36 @@ static CAddress GetBindAddress(SOCKET sock)
     return addr_bind;
 }
 
+// Tor v3 encodes an Ed25519 public key, two SHA3-256 checksum bytes and version 3.
+bool IsPQOnionPeer(const std::string& name)
+{
+    if (name.size() != 62 || name.compare(56, 6, ".onion") != 0 ||
+        name.substr(0, 56).find_first_not_of("abcdefghijklmnopqrstuvwxyz234567") != std::string::npos)
+        return false;
+    const auto decoded = DecodeBase32(name.substr(0, 56).c_str());
+    if (decoded.size() != 35 || decoded[34] != 3) return false;
+    const std::string prefix = ".onion checksum";
+    std::vector<unsigned char> input(prefix.begin(), prefix.end());
+    input.insert(input.end(), decoded.begin(), decoded.begin() + 32);
+    input.push_back(3);
+    unsigned char digest[EVP_MAX_MD_SIZE];
+    unsigned int len = 0;
+    const EVP_MD* sha3 = EVP_get_digestbyname("SHA3-256");
+    return sha3 && EVP_Digest(input.data(), input.size(), digest, &len, sha3, nullptr) == 1 &&
+        len == 32 && digest[0] == decoded[32] && digest[1] == decoded[33];
+}
+
 CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCountFailure)
 {
+    const bool research = Params().GetConsensus().pqRegtest;
+    if (research) {
+        const auto peers = gArgs.GetArgs("-pqpeer");
+        if (!gArgs.GetBoolArg("-pqtor", false) || !pszDest || !HaveNameProxy() ||
+            std::find(peers.begin(), peers.end(), pszDest) == peers.end() || !IsPQOnionPeer(pszDest))
+            return nullptr;
+        // Named SOCKS requests only. An addrman/IP destination must never reach the direct socket path.
+        addrConnect = CAddress();
+    }
     if (pszDest == nullptr) {
         if (IsLocal(addrConnect))
             return nullptr;
@@ -385,7 +414,7 @@ CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCo
 
     // Resolve
     const int default_port = Params().GetDefaultPort();
-    if (pszDest) {
+    if (pszDest && !research) {
         std::vector<CService> resolved;
         if (Lookup(pszDest, resolved,  default_port, fNameLookup && !HaveNameProxy(), 256) && !resolved.empty()) {
             addrConnect = CAddress(resolved[GetRand(resolved.size())], NODE_NONE);
@@ -2176,7 +2205,7 @@ void CConnman::SetNetworkActive(bool active)
 {
     LogPrint(BCLog::NET, "SetNetworkActive: %s\n", active);
 
-    if (active && Params().GetConsensus().pqRegtest) return;
+    if (active && Params().GetConsensus().pqRegtest && !gArgs.GetBoolArg("-pqtor", false)) return;
     if (fNetworkActive == active) {
         return;
     }
@@ -2196,7 +2225,7 @@ void CConnman::SetNetworkActive(bool active)
 
 CConnman::CConnman(uint64_t nSeed0In, uint64_t nSeed1In) : nSeed0(nSeed0In), nSeed1(nSeed1In)
 {
-    fNetworkActive = !Params().GetConsensus().pqRegtest;
+    fNetworkActive = !Params().GetConsensus().pqRegtest || gArgs.GetBoolArg("-pqtor", false);
     setBannedIsDirty = false;
     fAddressesInitialized = false;
     nLastNodeId = 0;
