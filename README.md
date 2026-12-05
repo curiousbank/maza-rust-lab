@@ -1,8 +1,14 @@
-# MAZA Rust and Tor development lab
+# MAZAPB research test network
+
+This branch runs an independent MAZA-derived ledger using disposable test coins. Start it with `-mazapb` and a dedicated data directory. Its genesis is `0474bacd8387022360a12c63e20f94ebeb36319ca435728f9d6e9fad7e9226b5`. Wallet addresses begin with `mazapb1`. The default loopback RPC port is 30443, and the optional Tor v3 P2P port is 30444. Supply has no peg or redemption against MAZA. Blocks are generated on demand and the test proof of work offers no economic finality.
 
 A public development fork by Whalebone and **#HAPPYTIMEDEPT**. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and provides a first Rust component.
 
 The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. One payment can carry a public message, a file, or a message encrypted to a Pinball inbox. Each holds up to 4 KiB of original content. The transaction ID locates it after confirmation. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.
+
+## Join the test network
+
+With a local Tor SOCKS listener, run the built daemon with `-mazapb -pqtor -pqpeer=46wrpt4pnd3arcu4y74crtq4g5jaj5sykjclvtnetyy4ivcbisic7zyd.onion` and a dedicated data directory. Verify the genesis above with `getblockhash 0`. [Setup and wallet commands](doc/pqregtest.md).
 
 ## Choose a signature profile
 
@@ -31,13 +37,11 @@ We are reorganizing this code so that it:
 4) provides a proper testnet environment
 
 
-
 Maza Core integration/staging tree
 =====================================
 
 What is MAZA?
 ----------------------
-
 
 MAZA Core is the full node software that makes up the backbone of the MAZA network.
 

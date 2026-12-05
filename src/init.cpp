@@ -931,7 +931,7 @@ bool AppInitParameterInteraction()
     const bool researchTor = gArgs.GetBoolArg("-pqtor", false);
     if ((researchTor && !chainparams.GetConsensus().pqRegtest) ||
         (!researchTor && (gArgs.IsArgSet("-pqpeer") || gArgs.IsArgSet("-pqsocksport"))))
-        return InitError("-pqtor requires -pqregtest, and -pqpeer/-pqsocksport require -pqtor");
+        return InitError("-pqtor requires -mazapb, and -pqpeer/-pqsocksport require -pqtor");
     if (researchTor) {
         int32_t port;
         if (!ParseInt32(gArgs.GetArg("-pqsocksport", "9050"), &port) || port < 1 || port > 65535)

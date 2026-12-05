@@ -7,6 +7,7 @@
 #include <amount.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <researchcoinbase.h>
 #include <consensus/consensus.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
@@ -778,6 +779,8 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("previousblockhash", pblock->hashPrevBlock.GetHex()));
     result.push_back(Pair("transactions", transactions));
     result.push_back(Pair("coinbaseaux", aux));
+    const CScript prefix = ResearchCoinbasePrefix(pindexPrev->nHeight + 1);
+    result.push_back(Pair("researchcoinbaseprefix", HexStr(prefix.begin(), prefix.end())));
     result.push_back(Pair("coinbasevalue", (int64_t)pblock->vtx[0]->vout[0].nValue));
     result.push_back(Pair("longpollid", chainActive.Tip()->GetBlockHash().GetHex() + i64tostr(nTransactionsUpdatedLast)));
     result.push_back(Pair("target", hashTarget.GetHex()));

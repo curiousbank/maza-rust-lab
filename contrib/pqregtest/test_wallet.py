@@ -58,7 +58,7 @@ def check_vectors(exe, lab):
 def check_private_files(lab):
     data = lab / "file-check"
     data.mkdir()
-    chain = data / "pqregtest"
+    chain = data / "mazapb"
     chain.mkdir()
     cookie = chain / ".cookie"
     cookie.write_bytes(b"__cookie__:" + b"0"*64)
@@ -119,7 +119,7 @@ def exercise(args, lab, origin, observer):
     # Old checksums and unrecognized profiles must not produce payable addresses.
     from segwit_addr import encode
     program = destination(addresses[87])[2:]
-    for invalid in (encode("pqmaza", 2, program), address(bytes([65])+h(b"x")), address(bytes([99])+h(b"x"))):
+    for invalid in (encode("mazapb", 2, program), address(bytes([65])+h(b"x")), address(bytes([99])+h(b"x"))):
         check(not origin.rpc("validateaddress", invalid)["isvalid"], "invalid receiving address accepted")
     file = lab / "note.bin"
     file.write_bytes(bytes(range(32)))
@@ -293,7 +293,7 @@ def main():
     p.add_argument("--openssl", default="openssl")
     p.add_argument("--age", default="age")
     p.add_argument("--age-keygen", default="age-keygen")
-    p.add_argument("--onion", help="test fixture v3 service mapping virtual port 28444 to the origin P2P port")
+    p.add_argument("--onion", help="test fixture v3 service mapping virtual port 30444 to the origin P2P port")
     p.add_argument("--origin-p2p-port", type=int, default=39544)
     p.add_argument("--socks-port", type=int, default=9050)
     args = p.parse_args()
@@ -310,7 +310,7 @@ def main():
         observer = origin
         for extra in (["-pqtor", "-bind=0.0.0.0"], ["-pqtor", "-pqpeer=example.com"],
                       ["-pqtor", "-pqpeer="+"a"*56+".onion"], ["-pqtor", "-pqsocksport=65536"]):
-            refusal = subprocess.run([binary, "-pqregtest", "-datadir="+str(origin.data), *extra],
+            refusal = subprocess.run([binary, "-mazapb", "-datadir="+str(origin.data), *extra],
                                      capture_output=True, timeout=6)
             check(refusal.returncode != 0, "unsafe experimental network configuration accepted")
         origin.args.append("-txindex=1")

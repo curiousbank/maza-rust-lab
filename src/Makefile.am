@@ -84,6 +84,8 @@ BITCOIN_CORE_H = \
   bloom.h \
   blockencodings.h \
   chain.h \
+  researchnetwork.h \
+  researchcoinbase.h \
   chainparams.h \
   chainparamsbase.h \
   chainparamsseeds.h \

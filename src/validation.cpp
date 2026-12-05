@@ -9,6 +9,7 @@
 #include <arith_uint256.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <researchcoinbase.h>
 #include <checkpoints.h>
 #include <checkqueue.h>
 #include <consensus/consensus.h>
@@ -1819,6 +1820,15 @@ static int64_t nTimeCallbacks = 0;
 static int64_t nTimeTotal = 0;
 static int64_t nBlocksTotal = 0;
 
+static bool CheckResearchCoinbase(const CBlock& block, int height, CValidationState& state)
+{
+    const CScript expected = ResearchCoinbasePrefix(height);
+    const CScript& actual = block.vtx[0]->vin[0].scriptSig;
+    if (actual.size() < expected.size() || !std::equal(expected.begin(), expected.end(), actual.begin()))
+        return state.DoS(100, false, REJECT_INVALID, "bad-cb-height", false, "block height or research network tag mismatch in coinbase");
+    return true;
+}
+
 /** Apply the effects of this block (with given index) on the UTXO set represented by coins.
  *  Validity checks that depend on the UTXO set are also done; ConnectBlock()
  *  can fail if those validity checks fail (among other reasons). */
@@ -1851,6 +1861,10 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     // verify that the view's current state corresponds to the previous block
     uint256 hashPrevBlock = pindex->pprev == nullptr ? uint256() : pindex->pprev->GetBlockHash();
     assert(hashPrevBlock == view.GetBestBlock());
+
+    // Chainstate rebuilds also need the network-tagged coinbase rule.
+    if (pindex->nHeight > 0 && !CheckResearchCoinbase(block, pindex->nHeight, state))
+        return false;
 
     // Special case for the genesis block, skipping connection of its transactions
     // (its coinbase is unspendable)
@@ -3336,11 +3350,8 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     // Enforce rule that the coinbase starts with serialized block height
     if (nHeight >= consensusParams.BIP34Height)
     {
-        CScript expect = CScript() << nHeight;
-        if (block.vtx[0]->vin[0].scriptSig.size() < expect.size() ||
-            !std::equal(expect.begin(), expect.end(), block.vtx[0]->vin[0].scriptSig.begin())) {
-            return state.DoS(100, false, REJECT_INVALID, "bad-cb-height", false, "block height mismatch in coinbase");
-        }
+        if (!CheckResearchCoinbase(block, nHeight, state))
+            return false;
     }
 
     // Validation for witness commitments.
