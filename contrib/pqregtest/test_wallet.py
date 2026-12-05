@@ -7,6 +7,8 @@ from pathlib import Path
 import secrets
 import shutil
 import socket
+import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,8 @@ from demo import PrivateNode, check
 from protocol import (COIN, GENESIS, SingleInputSpend, address, destination, h, h2,
                       receiving_program, record_script, read_record, signature_context, spki_prefix)
 from rpc import RpcError, private_bytes, research_cookie
+from sealed import DOMAIN, open_message
+from pinball_inbox import GRANT_TABLE, read_for_member
 
 
 def until(predicate, label, timeout=100):
@@ -86,7 +90,7 @@ def exercise(args, lab, origin, observer):
 
     def wallet(*argv, fail=False, secret=password):
         command = [sys.executable, "-B", str(Path(__file__).with_name("wallet.py")), "--openssl", args.openssl,
-                   "--passphrase-stdin", *map(str, argv)]
+                   "--age", args.age, "--passphrase-stdin", *map(str, argv)]
         result = subprocess.run(command, input=secret, capture_output=True, timeout=40)
         if fail:
             check(result.returncode != 0 and not result.stdout, "expected wallet refusal")
@@ -127,7 +131,7 @@ def exercise(args, lab, origin, observer):
                       "--vout", 0, "--to", addresses[recipient], "--fee-payus", 50000]
         wallet(*args_spend, "--key", keys[recipient], fail=True)
         if payer == 44:
-            wallet(*args_spend, "--key", keys[payer], "--message", "x"*76, fail=True)
+            wallet(*args_spend, "--key", keys[payer], "--message", "x"*4097, fail=True)
         payload = ["--inscribe", file, "--media-type", "application/octet-stream"] if payer == 87 else ["--message", message]
         signed = wallet(*args_spend, "--key", keys[payer], *payload)
         parsed = origin.rpc("decoderawtransaction", signed)
@@ -158,11 +162,137 @@ def exercise(args, lab, origin, observer):
         script = record_script("message", b"x"*length)
         check(read_record(script) == ("message", b"", b"x"*length), "record boundary mismatch")
 
+    check_large_records(args, lab, wallet, origin, observer, keys[65], addresses[65], addresses[87])
+
+
+def check_large_records(args, lab, wallet, origin, observer, signing_key, payer, recipient):
+    # The sender needs only the public recipient. The observer gets the private key in a later step.
+    def identity(name, *options):
+        key = lab / name
+        subprocess.run([args.age_keygen, *options, "-o", key], check=True, capture_output=True)
+        public = lab / (name + ".pub")
+        public.write_bytes(subprocess.check_output([args.age_keygen, "-y", key]))
+        return key, public
+
+    inbox, public = identity("inbox")
+    other, other_public = identity("other-inbox")
+    _, classic = identity("classic", "-pq=false")
+    plaintext = lab / "private.txt"
+    secret_text = "pinball inbox fixture\n".ljust(4096, "x")
+    plaintext.write_text(secret_text)
+    ciphertext = lab / "message.age"
+    def prepare(public_key, dest, **kwargs):
+        return wallet("seal", "--recipient-file", public_key, "--input", plaintext, "--output", dest, **kwargs)
+
+    prepare(classic, ciphertext, fail=True)
+    check(not ciphertext.exists(), "legacy recipient wrote an envelope")
+    record_id = prepare(public, ciphertext)
+    envelope = ciphertext.read_bytes()
+    prepare(public, ciphertext, fail=True)
+    check(ciphertext.read_bytes() == envelope, "seal replaced an existing envelope")
+    check(prepare(public, lab / "second.age") != record_id, "repeated encryption revealed equality")
+    # Authentication failure must release no bytes to the caller.
+    for content, key in ((envelope[:-1] + bytes([envelope[-1] ^ 1]), inbox), (envelope, other)):
+        try:
+            open_message(args.age, key, content)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError("wrong identity or altered ciphertext opened")
+    multi = subprocess.check_output([args.age, "-r", public.read_text().strip(),
+                                     "-r", other_public.read_text().strip()], input=DOMAIN + b"fixture")
+    try:
+        open_message(args.age, inbox, multi)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("multiple-recipient envelope opened")
+    inbox.chmod(0o644)
+    try:
+        open_message(args.age, inbox, envelope)
+    except ValueError:
+        pass
+    else:
+        raise RuntimeError("group-readable private identity accepted")
+    finally:
+        inbox.chmod(0o600)
+    for raw in (b"another application", DOMAIN + b" "):
+        unrelated = subprocess.check_output([args.age, "-r", public.read_text().strip()], input=raw)
+        try:
+            open_message(args.age, inbox, unrelated)
+        except ValueError:
+            pass
+        else:
+            raise RuntimeError("foreign or blank authenticated content opened")
+
+    file = lab / "large.bin"
+    file.write_bytes(bytes(range(256)) * 16)
+    for sealed in (False, True):
+        block = origin.rpc("generatetoaddress", 101, payer)[0]
+        prev = origin.rpc("getblock", block, 2)["tx"][0]["txid"]
+        pay = ["spend", "--key", signing_key, "--datadir", origin.data, "--rpcport", origin.port,
+               "--txid", prev, "--vout", 0, "--to", recipient, "--fee-payus", 50000]
+        pay += ["--sealed", ciphertext] if sealed else ["--inscribe", file]
+        signed = wallet(*pay)
+        decoded = origin.rpc("decoderawtransaction", signed)
+        check(len(decoded["vout"]) == 2, "expected a single transaction and one data output")
+        script = bytes.fromhex(decoded["vout"][1]["scriptPubKey"]["hex"])
+        if sealed:
+            check(secret_text[:20].encode() not in bytes.fromhex(signed), "plaintext appeared in transaction")
+            check(h(script).hex() == record_id, "wallet did not sign the prepared envelope")
+        txid = wallet(*pay, "--submit")
+        check(txid == decoded["txid"], "reviewed outputs changed on submit")
+        until(lambda: txid in observer.rpc("getrawmempool"), "record transaction relay before mining")
+        locate = ["--datadir", observer.data, "--rpcport", observer.port, "--txid", txid]
+        if sealed:
+            wallet("open", *locate, "--identity", inbox, fail=True)
+        tip = origin.rpc("generatetoaddress", 1, payer)[0]
+        until(lambda: observer.rpc("getbestblockhash") == tip, "confirmed record replication")
+        rows = json.loads(wallet("read", *locate, "--block", tip))
+        if sealed:
+            check(rows == [dict(vout=1, kind="sealed", record_id=record_id, bytes=len(envelope))],
+                  "unexpected public record metadata")
+            open_args = ["open", *locate, "--block", tip]
+            wallet(*open_args, "--identity", other, fail=True)
+            wallet(*open_args, "--identity", inbox, "--record-id", "00"*32, fail=True)
+            wallet(*open_args, "--identity", inbox, "--vout", 0, fail=True)
+            # The test nodes have txindex. The transaction hash alone locates the message.
+            result = json.loads(wallet("open", *locate, "--identity", inbox, "--record-id", record_id))
+            check(result == dict(txid=txid, vout=1, record_id=record_id, text=secret_text),
+                  "incorrect decrypted message")
+            with closing(sqlite3.connect(lab / "grants.sqlite")) as db:
+                db.execute(GRANT_TABLE)
+                db.execute("INSERT INTO inbox_grants VALUES (?,?,?,?)", (1, txid, 1, record_id))
+                db.commit()
+                check(read_for_member(db, 1, txid, observer, inbox, age=args.age) == result, "granted read")
+                for member, index in ((2, 1), (1, 0), (None, 1)):
+                    try:
+                        read_for_member(db, member, txid, None, None, vout=index, age=args.age)
+                    except PermissionError:
+                        pass
+                    else:
+                        raise RuntimeError("database grant check failed")
+                db.execute("DELETE FROM inbox_grants")
+                try:
+                    read_for_member(db, 1, txid, None, None)
+                except PermissionError:
+                    pass
+                else:
+                    raise RuntimeError("revoked grant still allowed a read")
+            origin.rpc("invalidateblock", tip)
+            wallet("open", "--datadir", origin.data, "--rpcport", origin.port, "--txid", txid,
+                   "--block", tip, "--identity", inbox, fail=True)
+        else:
+            check(rows == [dict(vout=1, kind="file", media_type="application/octet-stream",
+                                hex=file.read_bytes().hex())], "4096-byte inscription differed")
+
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--daemon", required=True, type=Path)
     p.add_argument("--openssl", default="openssl")
+    p.add_argument("--age", default="age")
+    p.add_argument("--age-keygen", default="age-keygen")
     p.add_argument("--onion", help="test fixture v3 service mapping virtual port 28444 to the origin P2P port")
     p.add_argument("--origin-p2p-port", type=int, default=39544)
     p.add_argument("--socks-port", type=int, default=9050)
@@ -183,6 +313,7 @@ def main():
             refusal = subprocess.run([binary, "-pqregtest", "-datadir="+str(origin.data), *extra],
                                      capture_output=True, timeout=6)
             check(refusal.returncode != 0, "unsafe experimental network configuration accepted")
+        origin.args.append("-txindex=1")
         origin.start()
         try:
             if args.onion:
@@ -190,6 +321,7 @@ def main():
                     sock.bind(("127.0.0.1", 0))
                     port = sock.getsockname()[1]
                 observer = PrivateNode(binary, lab/"observer", opts+[f"-port={port}", f"-pqpeer={args.onion}"])
+                observer.args.append("-txindex=1")
                 observer.start()
                 until(lambda: any(peer.get("addr") == args.onion and peer.get("version", 0) > 0
                                   for peer in observer.rpc("getpeerinfo")), "Tor v3 P2P handshake", timeout=180)
@@ -211,7 +343,7 @@ def main():
             if observer is not origin and hasattr(observer, "process"):
                 observer.stop()
             origin.stop()
-    print("PASS: all three wallet CLI profiles, backup/restore, messages and embedded bytes" +
+    print("PASS: all three wallet CLI profiles, backup/restore, 4 KiB public and encrypted records, mempool relay and confirmed inbox lookup" +
           (" replicated over a Tor v3 onion service." if args.onion else " on an offline node."))
 
 

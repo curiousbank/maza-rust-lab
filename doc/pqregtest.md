@@ -4,7 +4,7 @@ Use an isolated Linux account or machine for this prototype. The network is name
 
 ## Build and run
 
-Build prerequisites include a C/C++ compiler, autoconf, automake, libtool, pkg-config, libevent, OpenSSL development headers and the Boost system, filesystem, thread, chrono and program-options libraries. Use Python 3.9+ and OpenSSL 3.5+ with ML-DSA support for the terminal wallet. For onion address verification the node needs an OpenSSL build providing SHA3-256. The node links the included [mldsa-native v2.1.0 verifier](https://github.com/pq-code-package/mldsa-native/tree/c9999d77599a9f0f0281ad745ad59a83f177b22c).
+Build prerequisites include a C/C++ compiler, autoconf, automake, libtool, pkg-config, libevent, OpenSSL development headers and the Boost system, filesystem, thread, chrono and program-options libraries. Use Python 3.9+ and OpenSSL 3.5+ with ML-DSA support for the terminal wallet. The inbox and complete integration test also need the official age and age-keygen executables (tested with [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)). Public inscription and payment commands work without age. For onion address verification the node needs an OpenSSL build providing SHA3-256. The node links the included [mldsa-native v2.1.0 verifier](https://github.com/pq-code-package/mldsa-native/tree/c9999d77599a9f0f0281ad745ad59a83f177b22c).
 
 ```sh
 ./autogen.sh
@@ -42,7 +42,7 @@ UTXO=$(rpc getblock "$FIRST" 2 | python3 -c 'import json,sys; print(json.load(sy
 
 ### Messages and inscriptions
 
-`spend` sends the **whole selected output minus the explicit fee** to one destination. There is no automatic coin selection or change. Omit `--submit` for signed hex you can inspect with `rpc decoderawtransaction`. Include it to submit to the verified local research chain. Every message and inscription is publicly readable by peers who obtain its transaction. Neither the wallet passphrase nor Tor makes on-chain content secret.
+`spend` sends the **whole selected output minus the explicit fee** to one destination. There is no automatic coin selection or change. Omit `--submit` for signed hex you can inspect with `rpc decoderawtransaction`. Include it to submit to the verified local research chain. Public text and file bytes are visible to anyone with the transaction. Use the sealed inbox below for confidential text. Tor protects the transport under its own threat model.
 
 ```sh
 TX=$(wallet spend --key "$LAB/keys/a.pem" --datadir "$LAB/node" \
@@ -61,12 +61,53 @@ INSCRIPTION=$(wallet spend --key "$LAB/keys/b.pem" --datadir "$LAB/node" \
   --inscribe "$LAB/sample.txt" --media-type text/plain --submit)
 rpc generatetoaddress 1 "$A"
 wallet read --datadir "$LAB/node" --txid "$INSCRIPTION"
+```
+
+`read` uses the transaction index or an explicit containing block hash. A payment can carry one record of up to 4,096 UTF-8 message bytes or 4,096 file bytes. Inspect the signed transaction size and choose a fee that covers relay for that size. The native public MAZA relay policy generally permits an 83-byte data-carrier script; the larger format relies on existing research-chain policy. No mainnet policy or consensus change accompanies it.
+
+## Pinball inbox
+
+The sender seals a message **before** signing the payment. Pinball gives senders an authenticated copy of its public recipient file. Only the trusted reading service needs the private inbox identity. A transaction ID locates the output. The record ID is SHA-256 of its entire output script and can be stored as an additional integrity check. Both identifiers are public.
+
+For a disposable lab, create a recipient in the keys directory from the previous example. In a deployment the reading service would generate and retain this identity in its own restricted environment. Give the sender only the public file.
+
+```sh
+age-keygen -pq -o "$LAB/keys/inbox.agekey"
+age-keygen -y "$LAB/keys/inbox.agekey" > "$LAB/inbox.pub"
+printf '%s\n' 'Fixture message for the Pinball inbox' > "$LAB/private.txt"
+RECORD=$(wallet seal --recipient-file "$LAB/inbox.pub" --input "$LAB/private.txt" --output "$LAB/note.age")
+```
+
+The previous inscription paid A at output zero. Sign the new transaction using that output. Omit `--submit` to review the signed transaction first. Reuse the prepared envelope when submitting. The example sends the remaining test value back to B.
+
+```sh
+SEALED_TX=$(wallet spend --key "$LAB/keys/a.pem" --datadir "$LAB/node" \
+  --txid "$INSCRIPTION" --vout 0 --to "$B" --fee-payus 50000 --sealed "$LAB/note.age" --submit)
+rpc generatetoaddress 1 "$A"
+wallet read --datadir "$LAB/node" --txid "$SEALED_TX"
+wallet open --datadir "$LAB/node" --txid "$SEALED_TX" --record-id "$RECORD" --identity "$LAB/keys/inbox.agekey"
 rpc stop
 ```
 
-`read` uses the node’s transaction index or an explicit containing block hash. It returns the records in a specific transaction. This release has no private mailbox, inbox discovery or off-chain file host.
+The public reader reports the ciphertext length and record ID. The local `open` tool returns plaintext as JSON only after it has authenticated the envelope on a confirmed transaction. A node with `-txindex=1` can look up a message by transaction ID alone. On a node without the index, also pass `--block` with its containing block hash. The inbox refuses an unconfirmed or disconnected block at the time of lookup. Recheck confirmation depth before using a record for a business decision.
 
-Each record gets one zero-value `OP_RETURN` output with a single minimal push containing at most 80 bytes. Its payload starts with ASCII `PBQ`, version byte `01`, then the kind. Kind `01` carries 1–75 bytes of nonblank UTF-8. Kind `02` carries a one-byte MIME length, the lowercase ASCII MIME type (up to 31 bytes), and the actual file bytes. The file limit is `74 minus MIME length` bytes; `text/plain` leaves 64. Oversize data is refused. No truncation or substitution of a hash occurs. The signature covers the payment, fee through the input/output amounts, and record. Each MAZA has 100,000,000 payus.
+The research [application adapter](../contrib/pqregtest/pinball_inbox.py) demonstrates a database-backed read. Its SQLite example looks up a grant for the signed-in member, transaction ID and output number before touching RPC or opening a key. It verifies the stored record hash against the active chain. The database stores grants and references. The decryption identity belongs to the reading service. Keep its recoverable backup separate from the database. Revoking a grant stops future authorized reads; previously delivered plaintext can be copied.
+
+For a Pinball deployment, supply the member ID from the authenticated session, issue grants only through trusted application code, and keep the operator CLI, RPC, key path and age executable out of public request parameters. Do not log decrypted messages. Incoming envelopes and their contents are untrusted data; receiving one authorizes no commands or payments. The live Pinball application has no integration in this release.
+
+Pinball uses the native age post-quantum recipient, with hybrid ML-KEM-768 and X25519. The application delegates encryption and authentication to age. A chain-specific domain prefix inside the encrypted plaintext prevents opening unrelated age files as Pinball messages. Only one native recipient is accepted for opening. Pin the recipient through a trusted channel. Anyone knowing the public recipient can send to that inbox, and anyone holding the private identity can read copies addressed to it. The transaction still reveals the existence, size, timing and financial metadata of the record. Ciphertext can remain available indefinitely. Compromise of an old identity can expose historical messages even after rotation. [age post-quantum design](https://age-encryption.org/pq-warning)
+
+### Record encoding
+
+There is one zero-value OP_RETURN output with a single minimal data push. All sizes and bounds below are bytes.
+
+| Payload | Encoding |
+| --- | --- |
+| Public text | `PBQ`, version byte, kind 1, nonblank UTF-8 |
+| Public file | `PBQ`, version byte, kind 2, one-byte MIME length, lowercase ASCII MIME (up to 31), then raw bytes |
+| Sealed inbox | `PBQ`, version 2, kind 3, then the unarmored native age envelope |
+
+Public records that fit the original 80-byte payload use version 1 byte-for-byte. Larger public records and all sealed records use version 2. The application limits the complete payload to 8,192 bytes including encryption overhead; messages and files each have a 4,096-byte content limit. Use a one-byte direct push through 75, PUSHDATA1 through 255, and PUSHDATA2 with little-endian length above that. Small public records encoded as version 2, truncated data and nonminimal pushes are rejected by the readers. The ML-DSA transaction signature covers the exact record and payment. Peers can reproduce the transaction without learning sealed plaintext.
 
 ## Tor v3 peering
 
@@ -92,7 +133,7 @@ The two-node integration test accepts `--onion`, `--socks-port` and `--origin-p2
 
 ## Rust record reader
 
-The dependency-free Rust executable reads a single output script copied from a decoded transaction. It prints a tab-separated record kind, the MIME type for a file, and the content bytes as lowercase hex. A message stores UTF-8 bytes. Terminals never interpret record contents as control characters. The tool runs offline. It reads the supplied script argument and never opens an RPC connection or a signing key.
+The dependency-free Rust executable reads a single output script copied from a decoded transaction. It prints a tab-separated record kind, the MIME type for a file, and the content bytes as lowercase hex. Sealed records yield ciphertext hex. A message stores UTF-8 bytes. Terminals never interpret record contents as control characters. The tool runs offline. It reads the supplied script argument and never opens an RPC connection or a signing key.
 
 From the repository root, using Rust 1.75 or later, create a private build directory to hold the binary.
 

@@ -6,14 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
-import stat
 import subprocess
 import sys
 import tempfile
 
-from protocol import (COIN, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
-                      receiving_program, record_script, read_record, signature_context, spki_prefix)
+from protocol import (COIN, MAX_CONTENT, MAX_ENVELOPE, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
+                      h, receiving_program, record_script, read_record, signature_context, spki_prefix)
 from rpc import LocalRPC, RpcError, private_bytes
+from sealed import confirmed_message, read_file, seal, single_recipient
 
 
 def openssl(executable, args, password, data=None):
@@ -101,13 +101,9 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     if args.message is not None:
         record = record_script("message", args.message.encode())
     elif args.inscribe:
-        with os.fdopen(os.open(args.inscribe, os.O_RDONLY | os.O_NONBLOCK), "rb") as f:
-            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                raise ValueError("Choose a regular file for the inscription")
-            content = f.read(81)
-            if len(content) > 80:
-                raise ValueError("File exceeds the inscription envelope; the file will not fit")
-            record = record_script("file", content, args.media_type.encode("ascii"))
+        record = record_script("file", read_file(args.inscribe, MAX_CONTENT), args.media_type.encode("ascii"))
+    elif args.sealed:
+        record = single_recipient(read_file(args.sealed, MAX_ENVELOPE - 5))
     spend = SingleInputSpend(args.txid, value - args.fee_payus, destination(args.to), vout=args.vout, record=record)
     digest = spend.digest(destination(sender), value)
     # OpenSSL's one-shot ML-DSA signer needs a seekable digest input.
@@ -127,37 +123,56 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--openssl", default="openssl")
     p.add_argument("--passphrase-stdin", action="store_true", help="read from a private pipe instead of prompting")
+    p.add_argument("--age", default="age", help="path to a trusted age 1.4+ executable")
     sub = p.add_subparsers(dest="cmd", required=True)
     new = sub.add_parser("new", help="create an encrypted key and print its receiving address")
     new.add_argument("--level", type=int, choices=KEY_BYTES, help="signature profile; default 65")
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
     pay = sub.add_parser("spend", help="send one entire output minus an explicit fee; prints signed hex unless --submit")
     read = sub.add_parser("read", help="read public messages and inscriptions by transaction ID")
+    prepare = sub.add_parser("seal", help="encrypt a message to Pinball before signing any payment")
+    prepare.add_argument("--recipient-file", type=Path, required=True)
+    prepare.add_argument("--input", type=Path, required=True, help="UTF-8 message file")
+    prepare.add_argument("--output", type=Path, required=True, help="new file for reusable ciphertext")
+    decrypt = sub.add_parser("open", help="open a confirmed sealed message by transaction ID")
+    decrypt.add_argument("--identity", required=True, type=Path, help="private inbox identity file")
+    decrypt.add_argument("--vout", default=1, type=int)
+    decrypt.add_argument("--record-id", type=txid, help="optional expected SHA-256 of the output script")
     for cmd in (new, receive, pay):
         cmd.add_argument("--key", required=True, type=Path)
-    for cmd in (pay, read):
+    for cmd in (pay, read, decrypt):
         cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local pqregtest directory")
         cmd.add_argument("--rpcport", type=int, default=28443)
         cmd.add_argument("--txid", required=True, type=txid)
-    read.add_argument("--block", type=txid, help="containing block hash for nodes without a transaction index")
+    for cmd in (read, decrypt):
+        cmd.add_argument("--block", type=txid, help="containing block hash for nodes without a transaction index")
     pay.add_argument("--vout", type=int, required=True)
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
     payload = pay.add_mutually_exclusive_group()
-    payload.add_argument("--message", help="public UTF-8 text, up to 75 bytes")
-    payload.add_argument("--inscribe", metavar="FILE", type=Path, help="embed a small file verbatim")
+    payload.add_argument("--message", help="public UTF-8 text, up to 4096 bytes")
+    payload.add_argument("--inscribe", metavar="FILE", type=Path, help="embed up to 4096 file bytes verbatim")
+    payload.add_argument("--sealed", type=Path, help="embed a previously sealed inbox envelope")
     pay.add_argument("--media-type", default="application/octet-stream")
     pay.add_argument("--submit", action="store_true", help="broadcast to the verified local research chain")
     args = p.parse_args()
-    if args.cmd in ("read", "spend"):
+    if args.cmd == "seal":
+        print(seal(args.age, args.recipient_file, args.input, args.output))
+        return
+    if args.cmd in ("read", "open", "spend"):
         node = LocalRPC(args.datadir, args.rpcport)
         node.verify_chain()
-    if args.cmd == "read":
+    if args.cmd in ("read", "open"):
         params = [args.txid, True] + ([args.block] if args.block else [])
+        tx = node.rpc("getrawtransaction", *params)
+        if args.cmd == "open":
+            print(json.dumps(confirmed_message(tx, args.txid, args.vout, args.record_id, args.identity, args.age)))
+            return
         result = []
-        for out in node.rpc("getrawtransaction", *params)["vout"]:
+        for out in tx["vout"]:
             try:
-                record = read_record(bytes.fromhex(out["scriptPubKey"]["hex"]))
+                script = bytes.fromhex(out["scriptPubKey"]["hex"])
+                record = read_record(script)
             except ValueError:
                 result.append({"vout": out["n"], "kind": "invalid"})
                 continue
@@ -166,6 +181,8 @@ def main():
                 item = {"vout": out["n"], "kind": kind}
                 if kind == "message":
                     item["text"] = content.decode()
+                elif kind == "sealed":
+                    item.update(record_id=h(script).hex(), bytes=len(content))
                 else:
                     item.update(media_type=media.decode(), hex=content.hex())
                 result.append(item)

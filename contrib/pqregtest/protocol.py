@@ -30,7 +30,7 @@ def sized(data):
 
 
 class SingleInputSpend:
-    """One input, one output, fixed SIGHASH_ALL. Amounts are integer payus."""
+    """One input, one payment and an optional signed record. Amounts are payus."""
     def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None):
         self.outpoint = bytes.fromhex(previous_id)[::-1] + u32(vout)
         self.input = self.outpoint + sized(script_sig) + u32(0xffffffff)
@@ -101,35 +101,58 @@ def destination(addr):
     return b"\x52" + sized(program)
 
 
+MAX_CONTENT = 4096
+MAX_ENVELOPE = 8192
+AGE_HEADER = b"age-encryption.org/v1\n-> mlkem768x25519 "
+
+
 def record_script(kind, content, media=b""):
-    if kind == "message":
-        if not content or not content.decode("utf-8").strip():
-            raise ValueError("Enter a nonempty UTF-8 message")
-        payload = RECORD_MAGIC + b"\x01" + content
-    elif kind == "file":
-        if len(media) > 31 or not MIME.fullmatch(media):
-            raise ValueError("Use a lowercase MIME type of at most 31 ASCII bytes")
-        payload = RECORD_MAGIC + b"\x02" + bytes([len(media)]) + media + content
+    if kind == "sealed":
+        # Encryption and authentication are handled by age. This is a format check.
+        if not content.startswith(AGE_HEADER) or len(content) > MAX_ENVELOPE - 5:
+            raise ValueError("Expected a bounded native post-quantum age envelope")
+        body = b"\x03" + content
     else:
-        raise ValueError("Unknown record kind")
-    if len(payload) > 80:
-        raise ValueError(f"Record exceeds the 80-byte envelope by {len(payload)-80} bytes")
-    push = (b"" if len(payload) <= 75 else b"\x4c") + bytes([len(payload)])
+        if len(content) > MAX_CONTENT:
+            raise ValueError("Research records hold up to 4096 content bytes")
+        if kind == "message":
+            if not content.decode("utf-8").strip():
+                raise ValueError("Enter a nonempty UTF-8 message")
+            body = b"\x01" + content
+        elif kind == "file":
+            if len(media) > 31 or not MIME.fullmatch(media):
+                raise ValueError("Use a lowercase MIME type of at most 31 ASCII bytes")
+            body = b"\x02" + bytes([len(media)]) + media + content
+        else:
+            raise ValueError("Unknown record kind")
+    version = RECORD_MAGIC if len(body) + 4 <= 80 and kind != "sealed" else b"PBQ\x02"
+    payload = version + body
+    size = len(payload)
+    if size <= 75:
+        push = bytes([size])
+    elif size <= 255:
+        push = b"\x4c" + bytes([size])
+    else:
+        push = b"\x4d" + size.to_bytes(2, "little")
     return b"\x6a" + push + payload
 
 
 def read_record(script):
-    """Decode canonical version-one records. Returned bytes are inert data."""
+    """Decode Pinball records without interpreting or opening their contents."""
     if not script.startswith(b"\x6a") or len(script) < 2:
         return None
-    offset = 3 if script[1] == 76 else 2
-    payload = script[offset:]
-    if not payload.startswith(RECORD_MAGIC):
+    offset = {0x4c: 3, 0x4d: 4}.get(script[1], 2)
+    if script[offset:offset + 4] not in (RECORD_MAGIC, b"PBQ\x02"):
         return None
+    if len(script) > MAX_ENVELOPE + 4:
+        raise ValueError("Record exceeds the envelope limit")
+    payload = script[offset:]
     if payload[4:5] == b"\x01":
         kind, media, content = "message", b"", payload[5:]
     elif payload[4:5] == b"\x02" and len(payload) >= 6:
         kind, media, content = "file", payload[6:6+payload[5]], payload[6+payload[5]:]
+    elif payload[4:5] == b"\x03":
+        kind, media, content = "sealed", b"", payload[5:]
     else:
         raise ValueError("Unknown or truncated record")
     if record_script(kind, content, media) != script:
