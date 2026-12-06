@@ -37,7 +37,7 @@ $(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
 	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
 	  -C relocation-model=pic -o $@ $<
 
-$(ZAP_RUST_LIB): $(srcdir)/consensus/zap.rs
+$(ZAP_RUST_LIB): $(srcdir)/consensus/zap.rs $(srcdir)/consensus/merkle.rs
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_rules --crate-type staticlib \
 	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
 	  -C relocation-model=pic -o $@ $<
@@ -553,7 +553,7 @@ CRYPTO_HELPER_DIST += crypto/minotaurx/md_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/sph_md_helper.c
 
 CLEANFILES = $(EXTRA_LIBRARIES) $(ZAP_RUST_LIB) $(ZAP_NODE_ENTRY)
-EXTRA_DIST += consensus/zap.rs consensus/zap.h zap_node.rs
+EXTRA_DIST += consensus/zap.rs consensus/merkle.rs consensus/zap.h zap_node.rs
 
 CLEANFILES += *.gcda *.gcno
 CLEANFILES += compat/*.gcda compat/*.gcno
