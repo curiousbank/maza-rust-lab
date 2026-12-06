@@ -1,7 +1,8 @@
-//! Read one canonical PBQ v1 or v2 OP_RETURN script. Output bytes are inert hex.
+//! Read a canonical PBQ or Pinball Signal OP_RETURN script. Output bytes are inert hex.
 use std::{env, fmt::Write, process::ExitCode, str};
 
 enum Record<'a> {
+    Signal(&'a [u8; 32]),
     Message(&'a str),
     Sealed(&'a [u8]),
     File { mime: &'a str, bytes: &'a [u8] },
@@ -23,8 +24,11 @@ fn decode(script: &[u8]) -> Result<Record<'_>, &'static str> {
         _ => return Err("expected one bounded, canonical push after OP_RETURN"),
     };
     let (version, body) = match payload {
+        [b'P', b'B', b'S', b'1', digest @ ..] => {
+            return digest.try_into().map(Record::Signal).map_err(|_| "expected a 32-byte PBS1 digest");
+        }
         [b'P', b'B', b'Q', version @ 1..=2, rest @ ..] => (*version, rest),
-        _ => return Err("expected a PBQ record"),
+        _ => return Err("expected a PBQ or PBS1 record"),
     };
     let sealed = body.first() == Some(&3);
     if (version == 2) != (sealed || payload.len() > 80) {
@@ -77,6 +81,7 @@ fn run() -> Result<(), &'static str> {
     if args.next().is_some() { return Err("usage: maza-record SCRIPT_HEX"); }
     let script = parse_hex(arg.to_str().ok_or("expected ASCII hex")?)?;
     match decode(&script)? {
+        Record::Signal(digest) => println!("pinball-signal\t{}", hex(digest)),
         Record::Sealed(bytes) => println!("sealed\t{}", hex(bytes)),
         Record::Message(text) => println!("message\t{}", hex(text.as_bytes())),
         Record::File { mime, bytes } => println!("file\t{mime}\t{}", hex(bytes)),

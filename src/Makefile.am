@@ -30,7 +30,6 @@ LIBBITCOIN_COMMON=libbitcoin_common.a
 LIBBITCOIN_CONSENSUS=libbitcoin_consensus.a
 LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
-if ENABLE_ZAP_RUST
 ZAP_RUST_LIB = libzap_rules.a
 ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
 $(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
@@ -42,7 +41,6 @@ $(ZAP_RUST_LIB): $(srcdir)/consensus/zap.rs
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_rules --crate-type staticlib \
 	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
 	  -C relocation-model=pic -o $@ $<
-endif
 LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a $(ZAP_RUST_LIB)
 LIBBITCOINQT=qt/libbitcoinqt.a
 LIBSECP256K1=secp256k1/libsecp256k1.la

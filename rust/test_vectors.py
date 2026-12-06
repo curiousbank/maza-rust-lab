@@ -18,6 +18,14 @@ def main(binary):
                 record_script("file", b"", b"a/b").hex(),
                 record_script("file", bytes(range(256)) * 16, b"application/octet-stream").hex(),
                 record_script("sealed", b"age-encryption.org/v1\n-> mlkem768x25519 " + bytes(2048)).hex()]
+    digest = bytes(range(32))
+    signal = record_script("pinball-signal", digest)
+    expected = b"\x6a\x24PBS1" + digest
+    if signal != expected or read_record(expected) != ("pinball-signal", b"", digest):
+        raise ValueError("PBS1 differs from the Pinball Signal wire format")
+    scripts += [signal.hex(), signal[:-1].hex(), (signal + b"x").hex(),
+                (b"\x6a\x4c\x24" + signal[2:]).hex(), (b"\x6a\x23" + signal[2:-1]).hex(),
+                signal.replace(b"PBS1", b"PBS2").hex()]
     v2 = record_script("message", b"x" * 251)
     scripts += [(v2[:7] + b"\x01" + v2[8:]).hex(), (v2 + b"x").hex(),
                 (v2[:2] + b"\x00\x00" + v2[4:]).hex(), "6a0750425102016869"]
