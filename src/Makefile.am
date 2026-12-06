@@ -31,13 +31,15 @@ LIBBITCOIN_CONSENSUS=libbitcoin_consensus.a
 LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
 ZAP_RUST_LIB = libzap_rules.a
+ZAP_RUST_SOURCES = consensus/zap.rs consensus/merkle.rs consensus/partial_merkle.rs \
+                   consensus/script.rs consensus/utxo_codec.rs consensus/locktime.rs
 ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
 $(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_node --crate-type lib --emit=obj \
 	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
 	  -C relocation-model=pic -o $@ $<
 
-$(ZAP_RUST_LIB): $(srcdir)/consensus/zap.rs $(srcdir)/consensus/merkle.rs
+$(ZAP_RUST_LIB): $(addprefix $(srcdir)/,$(ZAP_RUST_SOURCES))
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_rules --crate-type staticlib \
 	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
 	  -C relocation-model=pic -o $@ $<
@@ -553,7 +555,7 @@ CRYPTO_HELPER_DIST += crypto/minotaurx/md_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/sph_md_helper.c
 
 CLEANFILES = $(EXTRA_LIBRARIES) $(ZAP_RUST_LIB) $(ZAP_NODE_ENTRY)
-EXTRA_DIST += consensus/zap.rs consensus/merkle.rs consensus/zap.h zap_node.rs
+EXTRA_DIST += $(ZAP_RUST_SOURCES) consensus/zap.h zap_node.rs
 
 CLEANFILES += *.gcda *.gcno
 CLEANFILES += compat/*.gcda compat/*.gcno

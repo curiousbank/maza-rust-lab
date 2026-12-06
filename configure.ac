@@ -72,7 +72,6 @@ zap_native_libs=`sed -n 's/^note: native-static-libs: //p' conftest.rust-libs`
 AC_MSG_RESULT([$zap_native_libs])
 LIBS="$LIBS $zap_native_libs"
 rm -f conftest.rs conftest.a conftest.rust-libs
-AC_DEFINE([ENABLE_ZAP_RUST], [1], [Use the Rust consensus rules on ZAP CPU])
 
 dnl By default, libtool for mingw refuses to link static libs into a dll for
 dnl fear of mixing pic/non-pic objects, and import/export complications. Since

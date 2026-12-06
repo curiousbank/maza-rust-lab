@@ -4,8 +4,8 @@
 
 use core::slice;
 
-type Digest = [u8; 32];
-type HashPair = extern "C" fn(&Digest, &Digest, &mut Digest);
+pub(super) type Digest = [u8; 32];
+pub(super) type HashPair = extern "C" fn(&Digest, &Digest, &mut Digest);
 const LEVELS: usize = usize::BITS as usize;
 
 #[derive(Clone, Copy)]
@@ -14,7 +14,7 @@ struct Subtree {
     contains_target: bool,
 }
 
-fn parent(left: &Digest, right: &Digest, pair: HashPair) -> Digest {
+pub(super) fn parent(left: &Digest, right: &Digest, pair: HashPair) -> Digest {
     let mut digest = [0; 32];
     pair(left, right, &mut digest);
     digest
