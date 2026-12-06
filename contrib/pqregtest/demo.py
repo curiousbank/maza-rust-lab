@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise a real ML-DSA-65 spend on one disposable, offline MAZA research node."""
+"""Exercise all three ML-DSA spending profiles on a disposable, offline ZAP node."""
 import argparse
 import hashlib
 import os

@@ -1,5 +1,6 @@
 """Cookie-authenticated RPC to an explicitly selected node on IPv4 loopback."""
 import base64
+from contextlib import contextmanager
 from decimal import Decimal
 import http.client
 import json
@@ -10,8 +11,22 @@ import stat
 from protocol import GENESIS
 
 
+RESEARCH_CHAIN = "zapcpu"
+
+
 class RpcError(Exception):
     pass
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate field in local RPC response")
+    return fields
+
+
+def reject_nonfinite(_value):
+    raise ValueError("Non-finite number in local RPC response")
 
 
 def private_bytes(path, limit, *, dir_fd=None):
@@ -35,16 +50,23 @@ def open_directory(path, *, dir_fd=None):
     return fd
 
 
-def research_cookie(datadir):
+@contextmanager
+def chain_directory(datadir):
+    """Open this network's fixed directory relative to the validated data directory."""
     base = open_directory(datadir)
     try:
-        chain = open_directory("zapcpu", dir_fd=base)
+        chain = open_directory(RESEARCH_CHAIN, dir_fd=base)
         try:
-            cookie = private_bytes(".cookie", 75, dir_fd=chain)
+            yield chain
         finally:
             os.close(chain)
     finally:
         os.close(base)
+
+
+def research_cookie(datadir):
+    with chain_directory(datadir) as directory:
+        cookie = private_bytes(".cookie", 75, dir_fd=directory)
     if not re.fullmatch(rb"__cookie__:[0-9a-f]{64}", cookie):
         raise ValueError("Invalid research RPC cookie")
     return cookie
@@ -56,8 +78,10 @@ class LocalRPC:
         self.port = port
 
     def verify_chain(self):
-        if self.rpc("getblockhash", 0) != GENESIS or self.rpc("getblockchaininfo")["chain"] != "zapcpu":
+        info = self.rpc("getblockchaininfo")
+        if info["chain"] != RESEARCH_CHAIN or self.rpc("getblockhash", 0) != GENESIS:
             raise ValueError("Expected the MAZA PQ research chain")
+        return info
 
     def rpc(self, method, *params):
         auth = "Basic " + base64.b64encode(research_cookie(self.data)).decode("ascii")
@@ -65,12 +89,24 @@ class LocalRPC:
         try:
             conn.request("POST", "/", json.dumps(dict(method=method, params=params, id=1)),
                          {"Authorization": auth, "Content-Type": "application/json"})
-            raw = conn.getresponse().read(16_000_001)
+            response = conn.getresponse()
+            if response.status not in (200, 400, 404, 500):
+                raise ValueError(f"Unexpected local RPC HTTP status {response.status}")
+            raw = response.read(16_000_001)
             if len(raw) > 16_000_000:
                 raise ValueError("RPC response exceeded size limit")
-            data = json.loads(raw, parse_float=Decimal)
+            data = json.loads(raw, parse_float=Decimal, parse_constant=reject_nonfinite, object_pairs_hook=unique_fields)
         finally:
             conn.close()
-        if data["error"]:
-            raise RpcError(data["error"]["code"], data["error"]["message"])
+        if (not isinstance(data, dict) or type(data.get("id")) is not int or data["id"] != 1
+                or "result" not in data or "error" not in data):
+            raise ValueError("Unexpected local RPC response")
+        error = data["error"]
+        if error is not None:
+            if (not isinstance(error, dict) or type(error.get("code")) is not int
+                    or not isinstance(error.get("message"), str) or data["result"] is not None):
+                raise ValueError("Malformed local RPC error")
+            raise RpcError(error["code"], error["message"])
+        if response.status != 200:
+            raise ValueError(f"Local RPC returned a result with HTTP status {response.status}")
         return data["result"]

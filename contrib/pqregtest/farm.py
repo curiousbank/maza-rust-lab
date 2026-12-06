@@ -1,13 +1,13 @@
 """Manage a bounded set of local CPU validators from an interactive terminal."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 import curses
 import fcntl
 import os
 from pathlib import Path
 import time
 
-from cpu import DEFAULT_RPC, inspect, mine, positive
+from cpu import DEFAULT_RPC, inspect, mine, mining_lock, positive
 from demo import PrivateNode
 from rpc import LocalRPC, RpcError, open_directory
 
@@ -86,6 +86,11 @@ def panel(screen, farm, args):
     except curses.error:
         pass
     farm.resize(args.nodes)
+    with mining_lock(farm.primary.data) if args.reward else nullcontext():
+        show_nodes(screen, farm, args)
+
+
+def show_nodes(screen, farm, args):
     next_work = 0
     outcome = "Validation only. Supply --reward to mine with one CPU worker."
     while True:
@@ -137,10 +142,6 @@ def main():
         if args.primary_datadir:
             primary=LocalRPC(args.primary_datadir, args.port)
             primary.verify_chain()
-            if args.reward:
-                owner=open_directory(primary.data / primary.rpc("getcpuinfo")["chain"])
-                cleanup.callback(os.close, owner)
-                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         farm=Farm(args.daemon, args.state, primary)
         cleanup.callback(farm.resize, 0)
         curses.wrapper(panel, farm, args)
