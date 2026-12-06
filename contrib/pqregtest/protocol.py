@@ -107,6 +107,10 @@ AGE_HEADER = b"age-encryption.org/v1\n-> mlkem768x25519 "
 
 
 def record_script(kind, content, media=b""):
+    if kind == "pinball-signal":
+        if len(content) != 32:
+            raise ValueError("PBS1 requires a 32-byte SHA-256 envelope digest")
+        return b"\x6a\x24PBS1" + content
     if kind == "sealed":
         # Encryption and authentication are handled by age. This is a format check.
         if not content.startswith(AGE_HEADER) or len(content) > MAX_ENVELOPE - 5:
@@ -142,7 +146,13 @@ def read_record(script):
     if not script.startswith(b"\x6a") or len(script) < 2:
         return None
     offset = {0x4c: 3, 0x4d: 4}.get(script[1], 2)
-    if script[offset:offset + 4] not in (RECORD_MAGIC, b"PBQ\x02"):
+    magic = script[offset:offset + 4]
+    if magic == b"PBS1":
+        digest = script[offset + 4:]
+        if record_script("pinball-signal", digest) != script:
+            raise ValueError("Noncanonical PBS1 commitment")
+        return "pinball-signal", b"", digest
+    if magic not in (RECORD_MAGIC, b"PBQ\x02"):
         return None
     if len(script) > MAX_ENVELOPE + 4:
         raise ValueError("Record exceeds the envelope limit")

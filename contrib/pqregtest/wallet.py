@@ -80,9 +80,9 @@ def passphrase(args):
     return password
 
 
-def txid(value):
+def hex_digest(value):
     if not re.fullmatch("[0-9a-fA-F]{64}", value):
-        raise argparse.ArgumentTypeError("expected a 64-digit hexadecimal transaction or block ID")
+        raise argparse.ArgumentTypeError("expected exactly 64 hexadecimal digits")
     return value.lower()
 
 
@@ -98,7 +98,9 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     if args.fee_payus >= value:
         raise ValueError("Fee must be smaller than the selected output")
     record = None
-    if args.message is not None:
+    if args.pinball_signal is not None:
+        record = record_script("pinball-signal", bytes.fromhex(args.pinball_signal))
+    elif args.message is not None:
         record = record_script("message", args.message.encode())
     elif args.inscribe:
         record = record_script("file", read_file(args.inscribe, MAX_CONTENT), args.media_type.encode("ascii"))
@@ -119,6 +121,50 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     return node.rpc("sendrawtransaction", raw) if args.submit else raw
 
 
+
+# The first Pinball asset experiment uses one logical unit with enough coin in
+# its carrier to clear the nominal witness dust calculation for all profiles.
+ASSET_CARRIER_MIN = 1_000
+
+
+def verify_handoff(node, args):
+    """Check one historical transition from a Pinball-registered outpoint."""
+    if args.previous_vout < 0 or args.confirmations < 1:
+        raise ValueError("Choose a nonnegative output index and at least one confirmation")
+
+    def confirmed(txid, block):
+        tx = node.rpc("getrawtransaction", txid, True, block)
+        if (tx["txid"] != txid or tx.get("blockhash") != block or tx.get("in_active_chain") is not True
+                or tx.get("confirmations", 0) < args.confirmations):
+            raise ValueError("Both transactions must be confirmed on the active ZAP chain")
+        return tx
+
+    def matches_carrier(out, owner):
+        return (out["scriptPubKey"]["hex"] == destination(owner).hex()
+                and out["value"] * COIN >= ASSET_CARRIER_MIN)
+
+    tip = node.rpc("getbestblockhash")
+    previous = confirmed(args.previous_txid, args.previous_block)
+    if (args.previous_vout >= len(previous["vout"])
+            or not matches_carrier(previous["vout"][args.previous_vout], args.previous_owner)):
+        raise ValueError("Previous output differs from the registered PQ carrier")
+
+    tx = confirmed(args.txid, args.block)
+    if len(tx["vin"]) != 1 or (tx["vin"][0].get("txid"), tx["vin"][0].get("vout")) != (args.previous_txid, args.previous_vout):
+        raise ValueError("The handoff must spend exactly the registered outpoint")
+    outputs = tx["vout"]
+    if len(outputs) != 2 or not matches_carrier(outputs[0], args.to):
+        raise ValueError("Expected one recipient PQ carrier followed by one commitment")
+    commitment = record_script("pinball-signal", bytes.fromhex(args.envelope_sha256))
+    if outputs[1]["value"] != 0 or outputs[1]["scriptPubKey"]["hex"] != commitment.hex():
+        raise ValueError("Expected the approved Pinball Signal commitment")
+
+    if node.rpc("getbestblockhash") != tip:
+        raise ValueError("Chain tip changed during verification; retry the read")
+    return {"txid": args.txid, "vout": 0, "block": args.block, "as_of_tip": tip,
+            "envelope_sha256": args.envelope_sha256}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--openssl", default="openssl")
@@ -130,6 +176,15 @@ def main():
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
     pay = sub.add_parser("spend", help="send one entire output minus an explicit fee; prints signed hex unless --submit")
     read = sub.add_parser("read", help="read public messages and inscriptions by transaction ID")
+    handoff = sub.add_parser("verify-handoff", help="check a confirmed transfer from a known Pinball carrier")
+    handoff.add_argument("--block", type=hex_digest, required=True)
+    handoff.add_argument("--previous-block", type=hex_digest, required=True)
+    handoff.add_argument("--previous-txid", type=hex_digest, required=True)
+    handoff.add_argument("--previous-vout", type=int, required=True)
+    handoff.add_argument("--previous-owner", required=True, help="registered ZAP carrier address")
+    handoff.add_argument("--to", required=True, help="approved recipient ZAP carrier address")
+    handoff.add_argument("--envelope-sha256", type=hex_digest, required=True)
+    handoff.add_argument("--confirmations", type=int, default=6, help="required active-chain depth (default 6)")
     prepare = sub.add_parser("seal", help="encrypt a message to Pinball before signing any payment")
     prepare.add_argument("--recipient-file", type=Path, required=True)
     prepare.add_argument("--input", type=Path, required=True, help="UTF-8 message file")
@@ -137,19 +192,21 @@ def main():
     decrypt = sub.add_parser("open", help="open a confirmed sealed message by transaction ID")
     decrypt.add_argument("--identity", required=True, type=Path, help="private inbox identity file")
     decrypt.add_argument("--vout", default=1, type=int)
-    decrypt.add_argument("--record-id", type=txid, help="optional expected SHA-256 of the output script")
+    decrypt.add_argument("--record-id", type=hex_digest, help="optional expected SHA-256 of the output script")
     for cmd in (new, receive, pay):
         cmd.add_argument("--key", required=True, type=Path)
-    for cmd in (pay, read, decrypt):
+    for cmd in (pay, read, decrypt, handoff):
         cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local zapcpu directory")
         cmd.add_argument("--rpcport", type=int, default=31443)
-        cmd.add_argument("--txid", required=True, type=txid)
+        cmd.add_argument("--txid", required=True, type=hex_digest)
     for cmd in (read, decrypt):
-        cmd.add_argument("--block", type=txid, help="containing block hash for nodes without a transaction index")
+        cmd.add_argument("--block", type=hex_digest, help="containing block hash for nodes without a transaction index")
     pay.add_argument("--vout", type=int, required=True)
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
     payload = pay.add_mutually_exclusive_group()
+    payload.add_argument("--pinball-signal", type=hex_digest, metavar="SHA256",
+                         help="commit to the SHA-256 of a Pinball Signal’s exact encrypted envelope bytes")
     payload.add_argument("--message", help="public UTF-8 text, up to 4096 bytes")
     payload.add_argument("--inscribe", metavar="FILE", type=Path, help="embed up to 4096 file bytes verbatim")
     payload.add_argument("--sealed", type=Path, help="embed a previously sealed inbox envelope")
@@ -159,9 +216,12 @@ def main():
     if args.cmd == "seal":
         print(seal(args.age, args.recipient_file, args.input, args.output))
         return
-    if args.cmd in ("read", "open", "spend"):
+    if args.cmd in ("read", "open", "spend", "verify-handoff"):
         node = LocalRPC(args.datadir, args.rpcport)
         node.verify_chain()
+    if args.cmd == "verify-handoff":
+        print(json.dumps(verify_handoff(node, args)))
+        return
     if args.cmd in ("read", "open"):
         params = [args.txid, True] + ([args.block] if args.block else [])
         tx = node.rpc("getrawtransaction", *params)
@@ -181,6 +241,8 @@ def main():
                 item = {"vout": out["n"], "kind": kind}
                 if kind == "message":
                     item["text"] = content.decode()
+                elif kind == "pinball-signal":
+                    item["envelope_sha256"] = content.hex()
                 elif kind == "sealed":
                     item.update(record_id=h(script).hex(), bytes=len(content))
                 else:

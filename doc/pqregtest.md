@@ -134,22 +134,22 @@ The two-node integration test accepts `--onion`, `--socks-port` and `--origin-p2
 
 ## Rust node
 
-Build the `experiment/zap-cpu` branch using the commands above. Rust is enabled by default. Run `maza-cli -zapcpu getcpuinfo` using your node’s data directory. The `cpu_rules_backend` field reads `rust`. The program keeps the existing `mazad` executable name for service compatibility.
+ZAP builds require Rust. Run `maza-cli -zapcpu getcpuinfo` using your node’s data directory. The `cpu_rules_backend` field reports `rust`. The daemon keeps the `mazad` executable name for existing services. Cross-compilers must set `ZAP_RUST_TARGET` to the installed target triple matching the C/C++ toolchain.
 
-Rust runs the daemon lifecycle, the MinotaurX hash graph, proof-of-work target checks, the 24-block Dark Gravity Wave retarget and the MAZA subsidy schedule. Both backends use the same native hash primitives, script interpreter, ML-DSA verifier, transaction store, RPC and Tor v3 transport. They accept the same network ID, messages, database format and genesis. An existing node can be stopped cleanly, upgraded and started against its current data directory. On a two-node network, wait for the first peer to reconnect and agree on a block before upgrading the second.
+Rust runs the daemon entry point, the MinotaurX hash graph, proof-of-work target checks, the 24-block Dark Gravity Wave retarget and the MAZA subsidy schedule. Native MAZA Core code provides hash primitives, script verification, transaction storage, RPC and Tor transport. An existing ZAP data directory retains its blocks and keys. Upgrade one peer at a time and verify both agree on a block before upgrading the other.
 
-For a reference build, use a separate build directory and add `--disable-zap-rust` to the same configure command. For cross-compilation, set `ZAP_RUST_TARGET` to the installed target triple matching your C/C++ toolchain. Run the following from the repository root, substituting paths to both compiled daemons.
+Run the arithmetic and disposable native node checks from the repository root.
 
 ```sh
 python3 contrib/pqregtest/test_rust_rules.py
-python3 contrib/pqregtest/test_rust_node.py --reference build-reference/src/mazad --candidate build-pq/src/mazad
+python3 contrib/pqregtest/test_cpu.py --daemon build-pq/src/mazad
 ```
-
-The first test compares the compiled Rust target, retarget and subsidy rules with independent integer arithmetic. The second compares MinotaurX digests, exchanges blocks in both directions and checks the UTXO commitment after a reorganization. All generated blocks use disposable local directories.
 
 ## Rust record reader
 
-The dependency-free Rust executable reads a single output script copied from a decoded transaction. It prints a tab-separated record kind, the MIME type for a file, and the content bytes as lowercase hex. Sealed records yield ciphertext hex. A message stores UTF-8 bytes. Terminals never interpret record contents as control characters. The tool runs offline. It reads the supplied script argument and never opens an RPC connection or a signing key.
+The dependency-free Rust executable reads a single output script copied from a decoded transaction. It prints a tab-separated record kind, the MIME type for a file, and the content bytes as lowercase hex. A Pinball Signal yields its 32-byte envelope digest. [Pinball asset handoffs](pinball-assets.md)
+
+Sealed records yield ciphertext hex. A message stores UTF-8 bytes. Terminals never interpret record contents as control characters. The tool runs offline. It reads the supplied script argument and never opens an RPC connection or a signing key.
 
 From the repository root, using Rust 1.75 or later, create a private build directory to hold the binary.
 
