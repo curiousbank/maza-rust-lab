@@ -1010,6 +1010,13 @@ PrecomputedTransactionData::PrecomputedTransactionData(const CTransaction& txTo)
     }
 }
 
+extern "C" {
+static void WriteWitnessHash(void* sink, const uint8_t* bytes, size_t size) noexcept
+{
+    static_cast<CHash256*>(sink)->Write(bytes, size);
+}
+}
+
 uint256 SignatureHash(const CScript& scriptCode, const CTransaction& txTo, unsigned int nIn, int nHashType, const CAmount& amount, SigVersion sigversion, const PrecomputedTransactionData* cache)
 {
     assert(nIn < txTo.vin.size());
@@ -1019,45 +1026,35 @@ uint256 SignatureHash(const CScript& scriptCode, const CTransaction& txTo, unsig
         uint256 hashSequence;
         uint256 hashOutputs;
         const bool cacheready = cache && cache->ready;
+        const auto parts = zap_witness_components(nHashType, nIn < txTo.vout.size());
 
-        if (!(nHashType & SIGHASH_ANYONECANPAY)) {
+        if (parts.prevouts) {
             hashPrevouts = cacheready ? cache->hashPrevouts : GetPrevoutHash(txTo);
         }
 
-        if (!(nHashType & SIGHASH_ANYONECANPAY) && (nHashType & 0x1f) != SIGHASH_SINGLE && (nHashType & 0x1f) != SIGHASH_NONE) {
+        if (parts.sequences) {
             hashSequence = cacheready ? cache->hashSequence : GetSequenceHash(txTo);
         }
 
-
-        if ((nHashType & 0x1f) != SIGHASH_SINGLE && (nHashType & 0x1f) != SIGHASH_NONE) {
+        if (parts.all_outputs) {
             hashOutputs = cacheready ? cache->hashOutputs : GetOutputsHash(txTo);
-        } else if ((nHashType & 0x1f) == SIGHASH_SINGLE && nIn < txTo.vout.size()) {
+        } else if (parts.single_output) {
             CHashWriter ss(SER_GETHASH, 0);
             ss << txTo.vout[nIn];
             hashOutputs = ss.GetHash();
         }
 
-        CHashWriter ss(SER_GETHASH, 0);
-        // Version
-        ss << txTo.nVersion;
-        // Input prevouts/nSequence (none/all, depending on flags)
-        ss << hashPrevouts;
-        ss << hashSequence;
-        // The input being signed (replacing the scriptSig with scriptCode + amount)
-        // The prevout may already be contained in hashPrevout, and the nSequence
-        // may already be contain in hashSequence.
-        ss << txTo.vin[nIn].prevout;
-        ss << scriptCode;
-        ss << amount;
-        ss << txTo.vin[nIn].nSequence;
-        // Outputs (none/one/all, depending on flags)
-        ss << hashOutputs;
-        // Locktime
-        ss << txTo.nLockTime;
-        // Sighash type
-        ss << nHashType;
-
-        return ss.GetHash();
+        const CTxIn& input = txTo.vin[nIn];
+        const ZapWitnessPreimage preimage{
+            txTo.nVersion, hashPrevouts.begin(), hashSequence.begin(), input.prevout.hash.begin(),
+            input.prevout.n, scriptCode.data(), scriptCode.size(), amount, input.nSequence,
+            hashOutputs.begin(), txTo.nLockTime, static_cast<uint32_t>(nHashType)
+        };
+        CHash256 hasher;
+        zap_write_witness_preimage(&preimage, &hasher, WriteWitnessHash);
+        uint256 digest;
+        hasher.Finalize(digest.begin());
+        return digest;
     }
 
     static const uint256 one(uint256S("0000000000000000000000000000000000000000000000000000000000000001"));

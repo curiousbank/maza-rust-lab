@@ -9,6 +9,7 @@ mod script;
 mod script_encoding;
 mod utxo_codec;
 mod transaction_wire;
+mod witness_sighash;
 
 use core::cmp::Ordering;
 use core::ffi::c_void;
