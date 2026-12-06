@@ -32,7 +32,7 @@ LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
 ZAP_RUST_LIB = libzap_rules.la
 zap_rule_sources = consensus/zap.rs consensus/merkle.rs consensus/partial_merkle.rs \
-                   consensus/script.rs consensus/utxo_codec.rs consensus/locktime.rs consensus/address.rs
+                   consensus/script.rs consensus/utxo_codec.rs consensus/locktime.rs consensus/address.rs consensus/transaction_wire.rs
 ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
 $(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_node --crate-type lib --emit=obj \

@@ -19,6 +19,19 @@ bool zap_bech32_encode(const uint8_t* hrp, size_t prefix_len, const uint8_t* val
 bool zap_bech32_decode(const uint8_t* text, size_t length, bool bip350, uint8_t* hrp90, uint8_t* values90,
                        size_t* prefix_len, size_t* value_len);
 
+// The Rust decoder controls field order and all CompactSize values. The stream
+// adapter reads opaque script bytes directly into their final native containers.
+struct ZapTxReader {
+    void* context;
+    bool (*read)(void*, uint8_t*, size_t);
+    bool (*input)(void*, const uint8_t*, uint32_t, size_t);
+    bool (*output)(void*, int64_t, size_t);
+    bool (*witness)(void*, size_t, size_t);
+};
+enum class ZapTxReadError : uint8_t { Ok, Stream, NoncanonicalSize, SizeLimit, UnknownFlags };
+ZapTxReadError zap_read_transaction(const ZapTxReader*, bool allow_witness, uint32_t max_size,
+                                    uint32_t* locktime);
+
 using ZapInputSequence = uint32_t (*)(const void*, size_t);
 using ZapMedianTime = int64_t (*)(const void*, int32_t);
 bool zap_tx_final(uint32_t lock, int32_t height, int64_t time, const void* tx, size_t count, ZapInputSequence seq);

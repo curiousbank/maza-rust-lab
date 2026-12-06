@@ -140,7 +140,7 @@ Rust runs the daemon entry point, the MinotaurX hash graph, proof-of-work target
 
 Rust encodes and verifies the packed partial Merkle trees served by `gettxoutproof` and `verifytxoutproof`. It reads Script opcodes and pushed data, counts signature operations, recognizes witness programs and enforces absolute and relative transaction lock times. The native address APIs use Rust for Base58 and the Bech32 or Bech32m checksum selected by the witness version. The UTXO and undo serializers use Rust for compressed amounts and script payloads. Curve validation and key expansion still use the existing secp256k1 library.
 
-MAZA Core handles transaction and block deserialization, execution of Script instructions, chain selection, database access, Tor transport and RPC. The command-line client and the daemon still require a C++ toolchain. An existing ZAP data directory retains its blocks and keys. Upgrade one peer at a time and verify both agree on a block before upgrading the other.
+The Rust transaction reader decodes legacy and witness formats on network, RPC and disk streams. The native adapter reads script bytes into the existing transaction objects. MAZA Core handles transaction serialization, block framing, execution of Script instructions, chain selection, database access, Tor transport and RPC. The command-line client and the daemon still require a C++ toolchain. An existing ZAP data directory retains its blocks and keys. Upgrade one peer at a time and verify both agree on a block before upgrading the other.
 
 Run the arithmetic and disposable native node checks from the repository root.
 
