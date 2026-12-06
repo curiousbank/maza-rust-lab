@@ -117,6 +117,62 @@ void static RandomTransaction(CMutableTransaction &tx, bool fSingle) {
 
 BOOST_FIXTURE_TEST_SUITE(sighash_tests, BasicTestingSetup)
 
+// Independent reference using the original native serializers. Witness-v2
+// ML-DSA uses this digest with SIGHASH_ALL; witness-v0 accepts other modes.
+static uint256 ReferenceWitnessHash(const CTransaction& tx, size_t index, const CScript& script,
+                                    CAmount amount, int mode)
+{
+    uint256 prevouts, sequences, outputs;
+    const int base = mode & 31;
+    if (!(mode & SIGHASH_ANYONECANPAY)) {
+        CHashWriter prev(SER_GETHASH, 0), seq(SER_GETHASH, 0);
+        for (const CTxIn& input : tx.vin) {
+            prev << input.prevout;
+            seq << input.nSequence;
+        }
+        prevouts = prev.GetHash();
+        if (base != SIGHASH_NONE && base != SIGHASH_SINGLE) sequences = seq.GetHash();
+    }
+    if (base == SIGHASH_SINGLE && index < tx.vout.size()) {
+        outputs = SerializeHash(tx.vout[index]);
+    } else if (base != SIGHASH_SINGLE && base != SIGHASH_NONE) {
+        CHashWriter all(SER_GETHASH, 0);
+        for (const CTxOut& out : tx.vout) all << out;
+        outputs = all.GetHash();
+    }
+    const auto& input = tx.vin[index];
+    CHashWriter preimage(SER_GETHASH, 0);
+    preimage << tx.nVersion << prevouts << sequences << input.prevout << script << amount
+             << input.nSequence << outputs << tx.nLockTime << mode;
+    return preimage.GetHash();
+}
+
+BOOST_AUTO_TEST_CASE(witness_preimage_matches_wire_reference)
+{
+    CMutableTransaction data;
+    data.nVersion = -3;
+    data.nLockTime = 0x87654321;
+    data.vin.emplace_back(uint256S("101"), 7, CScript(), 0x12345678);
+    data.vin.emplace_back(uint256S("223"), 0xffffffff, CScript(), 0xfedcba98);
+    data.vin.front().scriptWitness.stack = {{1, 2}};
+    data.vout.emplace_back(17003, CScript() << OP_1);
+    const CTransaction tx(data);
+    const PrecomputedTransactionData cache(tx);
+    BOOST_REQUIRE(cache.ready);
+    const CAmount amount = 9876543210123LL;
+    for (size_t length : {0, 1, 252, 253, 65535, 65536}) {
+        CScript script;
+        script.insert(script.end(), length, OP_NOP);
+        for (int mode : {0, 1, 2, 3, 4, 0x81, 0x82, 0x83, 0xc3, 0x401, -1}) {
+            for (unsigned int index = 0; index < tx.vin.size(); ++index) {
+                const uint256 expected = ReferenceWitnessHash(tx, index, script, amount, mode);
+                BOOST_CHECK(expected == SignatureHash(script, tx, index, mode, amount, SIGVERSION_WITNESS_V0));
+                BOOST_CHECK(expected == SignatureHash(script, tx, index, mode, amount, SIGVERSION_WITNESS_V0, &cache));
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(sighash_test)
 {
     SeedInsecureRand(false);

@@ -32,6 +32,26 @@ enum class ZapTxReadError : uint8_t { Ok, Stream, NoncanonicalSize, SizeLimit, U
 ZapTxReadError zap_read_transaction(const ZapTxReader*, bool allow_witness, uint32_t max_size,
                                     uint32_t* locktime);
 
+struct ZapWitnessComponents {
+    bool prevouts, sequences, all_outputs, single_output;
+};
+ZapWitnessComponents zap_witness_components(uint32_t hash_type, bool has_indexed_output);
+
+// Each hash points to 32 bytes in wire order. The script is borrowed for this call.
+struct ZapWitnessPreimage {
+    int32_t version;
+    const uint8_t *prevouts, *sequences, *previous_txid;
+    uint32_t previous_vout;
+    const uint8_t* script;
+    size_t script_size;
+    int64_t amount;
+    uint32_t sequence;
+    const uint8_t* outputs;
+    uint32_t locktime, hash_type;
+};
+using ZapDigestWrite = void (*)(void*, const uint8_t*, size_t);
+void zap_write_witness_preimage(const ZapWitnessPreimage*, void* sink, ZapDigestWrite);
+
 using ZapInputSequence = uint32_t (*)(const void*, size_t);
 using ZapMedianTime = int64_t (*)(const void*, int32_t);
 bool zap_tx_final(uint32_t lock, int32_t height, int64_t time, const void* tx, size_t count, ZapInputSequence seq);
