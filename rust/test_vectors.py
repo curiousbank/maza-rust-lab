@@ -1,4 +1,6 @@
 """Compare the Rust reader with the Python wallet on fixed and boundary inputs."""
+import base64
+import hashlib
 import json
 import subprocess
 import sys
@@ -47,7 +49,17 @@ def main(binary):
             fields = [kind, mime.decode(), content.hex()] if kind == "file" else [kind, content.hex()]
             if result.returncode or result.stdout != "\t".join(fields) + "\n":
                 raise ValueError(f"reader disagreement: {script!r}")
-    print(f"PASS: {len(scripts)} Rust/Python record cases, including all three signed wallet fixtures")
+    for digest in (bytes(32), bytes([255])*32, bytes(range(32)), hashlib.sha256(b"fixture").digest()):
+        marker = record_script("pinball-signal", digest).hex()
+        expected = "b" + base64.b32encode(bytes.fromhex("01551220") + digest).decode().lower().rstrip("=")
+        out = subprocess.check_output([binary, "cid", marker], text=True, timeout=5)
+        if out != expected + "\n":
+            raise ValueError("raw CIDv1 differs from the independent base32 encoding")
+    for args in (["cid"], ["cid", v2.hex()], ["cid", signal[:-1].hex()], ["cid", signal.hex(), "extra"]):
+        out = subprocess.run([binary, *args], capture_output=True, timeout=5)
+        if out.returncode == 0 or out.stdout:
+            raise ValueError("unexpected CID for invalid input")
+    print(f"PASS: {len(scripts)} record cases, all three signed wallet fixtures and eight CID cases")
 
 
 if __name__ == "__main__":
