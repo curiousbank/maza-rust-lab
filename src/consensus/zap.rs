@@ -6,6 +6,7 @@ mod locktime;
 mod merkle;
 mod partial_merkle;
 mod script;
+mod script_encoding;
 mod utxo_codec;
 mod transaction_wire;
 
