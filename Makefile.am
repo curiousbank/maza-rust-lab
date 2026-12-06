@@ -224,7 +224,7 @@ dist_noinst_SCRIPTS = autogen.sh
 EXTRA_DIST = build-aux/rust-libtool.sh rust/Cargo.toml rust/src/main.rs rust/test_vectors.py contrib/pqregtest/demo.py contrib/pqregtest/wallet.py \
   contrib/pqregtest/protocol.py contrib/pqregtest/sealed.py contrib/pqregtest/pinball_inbox.py contrib/pqregtest/rpc.py contrib/pqregtest/test_wallet.py \
   contrib/pqregtest/test_pinball_signal.py \
-  contrib/pqregtest/asset_book.py contrib/pqregtest/asset_instruction.py contrib/pqregtest/handoff.py contrib/pqregtest/test_asset_instructions.py \
+  contrib/pqregtest/asset_book.py contrib/pqregtest/asset_instruction.py contrib/pqregtest/handoff.py contrib/pqregtest/test_asset_instructions.py contrib/pqregtest/check_asset_example.py \
   contrib/pqregtest/cpu.py contrib/pqregtest/farm.py contrib/pqregtest/cpu-genesis.json \
   contrib/pqregtest/test_cpu.py contrib/pqregtest/test_network.py contrib/pqregtest/test_rust_rules.py contrib/pqregtest/test_rust_node.py \
   contrib/pqregtest/test_rust_merkle.py contrib/pqregtest/test_partial_proofs.py contrib/pqregtest/test_transaction_wire.py \

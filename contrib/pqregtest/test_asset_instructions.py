@@ -153,6 +153,38 @@ def exercise(node, lab, db, args):
     shallow_checkpoint = ConfirmedBlocks(node, alternate, 2)
     refused(lambda: shallow_checkpoint.require(alternate), ValueError, "depth at the observed tip")
 
+    if args.export_example:
+        node.mine_fixture(6, owners[2])
+        verified = read_asset_book(db, 1, node, inbox, operations, issues, age=args.age)
+        check(all(verified["assets"][uid]["owner"] == owners[2] for uid in ids), "final confirmed owners")
+        blocks, events = {}, []
+        for op in operations:
+            event = verify_asset_operation_for_member(db, 1, node=node, identity=inbox, age=args.age, **op)
+            published, settled = event["inscription_block"], op["block"]
+            for block_hash in (published, settled):
+                if block_hash not in blocks:
+                    header = node.rpc("getblockheader", block_hash)
+                    blocks[block_hash] = {"height": header["height"], "raw_hex": node.rpc("getblock", block_hash, 0)}
+            # Only the two synthetic labels come from the approved private terms.
+            # Everything else below is public transaction or block data.
+            events.append({
+                "kind": event["instruction"]["kind"], "action": event["instruction"]["action"],
+                "inscription_txid": op["inscription_txid"], "inscription_block": published,
+                "handoff_txid": op["txid"], "handoff_block": settled,
+                "envelope_sha256": event["receipt"]["envelope_sha256"],
+            })
+        tip = verified["observed_tip"]
+        tip_height = node.rpc("getblockheader", tip)["height"]
+        first_height = min(block["height"] for block in blocks.values())
+        headers = [node.rpc("getblockheader", node.rpc("getblockhash", height), False)
+                   for height in range(first_height, tip_height + 1)]
+        example = {"schema": "zap-asset-example/1", "network": "isolated-zapcpu", "genesis": GENESIS,
+                   "checkpoint": {"hash": tip, "height": tip_height}, "headers": headers,
+                   "minimum_confirmations": 6, "events": events, "blocks": blocks}
+        with args.export_example.open("x", encoding="utf-8") as out:
+            json.dump(example, out, indent=2)
+            out.write("\n")
+
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
@@ -160,6 +192,7 @@ if __name__ == "__main__":
     p.add_argument("--openssl", default="openssl")
     p.add_argument("--age", default="age")
     p.add_argument("--age-keygen", default="age-keygen")
+    p.add_argument("--export-example", type=Path, help="Save the verified synthetic events and their public raw blocks to a new JSON file")
     args = p.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix="zap-asset-instructions-") as tmp, closing(sqlite3.connect(":memory:")) as db:

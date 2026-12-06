@@ -53,6 +53,18 @@ python3 contrib/pqregtest/test_asset_instructions.py --daemon build-pq/src/mazad
   --openssl /path/to/openssl-3.5 --age /path/to/age --age-keygen /path/to/age-keygen
 ```
 
+## Inspect eight real blocks from a disposable node
+
+[View the Thing and Extra in the ZAP explorer](https://maza.cash/examples/zap-handoff). In this run the Thing moved in block 108 and its Extra moved in block 112. Each settlement spends the registration's output. These are isolated test-chain heights, so the shared network has different hashes at the same heights.
+
+[Download the raw blocks and header chain](https://maza.cash/examples/zap-handoff.json). Check the downloaded file locally with:
+
+```sh
+python3 contrib/pqregtest/check_asset_example.py zap-handoff.json
+```
+
+The checker recomputes the block and transaction IDs, transaction and witness Merkle commitments, header links, ciphertext digests, and previous carrier outpoints at the sample checkpoint. It does not validate proof of work or open the ciphertext. The native fixture above also checks signatures, decrypts approved terms, rebuilds ownership and exercises reorganization handling. To generate a fresh example with new keys and hashes, add `--export-example example.json` to the fixture invocation. Only public raw blocks and headers plus the four synthetic action labels are exported. A live Pinball registry and customer asset transfers are separate integration work.
+
 ## Security scope
 
 ZAP’s native witness-v2 wallet profiles use ML-DSA-44, ML-DSA-65 or ML-DSA-87. Legacy output types remain available. Tor v3 authenticates its service identity using Ed25519. Rust handles the node entry point and CPU consensus rules while the MAZA-derived native code still handles storage, transport and script validation. These components have distinct security properties. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Tor v3 address specification](https://spec.torproject.org/rend-spec/encoding-onion-addresses.html)
