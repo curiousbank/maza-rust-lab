@@ -1,6 +1,7 @@
 //! Consensus rules for the ZAP CPU chain. All hashes use Core's internal byte order.
 //! The native backend supplies the audited hash primitives and the active branch's history.
 
+mod address;
 mod locktime;
 mod merkle;
 mod partial_merkle;
@@ -9,6 +10,16 @@ mod utxo_codec;
 
 use core::cmp::Ordering;
 use core::ffi::c_void;
+use core::slice;
+
+// The native adapters borrow initialized bytes for one call. Empty ranges may be null.
+unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
+    if len == 0 {
+        &[]
+    } else {
+        unsafe { slice::from_raw_parts(ptr, len) }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Target([u8; 32]);

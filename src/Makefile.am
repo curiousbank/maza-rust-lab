@@ -31,8 +31,8 @@ LIBBITCOIN_CONSENSUS=libbitcoin_consensus.a
 LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
 ZAP_RUST_LIB = libzap_rules.la
-ZAP_RUST_SOURCES = consensus/zap.rs consensus/merkle.rs consensus/partial_merkle.rs \
-                   consensus/script.rs consensus/utxo_codec.rs consensus/locktime.rs
+zap_rule_sources = consensus/zap.rs consensus/merkle.rs consensus/partial_merkle.rs \
+                   consensus/script.rs consensus/utxo_codec.rs consensus/locktime.rs consensus/address.rs
 ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
 $(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
 	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_node --crate-type lib --emit=obj \
@@ -44,7 +44,7 @@ libzap_rules_la_SOURCES =
 libzap_rules_la_LIBADD = zap_rules.lo
 libzap_rules_la_LINK = $(LINK)
 
-zap_rules.lo: $(srcdir)/consensus/zap_native.rs $(addprefix $(srcdir)/,$(ZAP_RUST_SOURCES)) $(top_srcdir)/build-aux/rust-libtool.sh
+zap_rules.lo: $(srcdir)/consensus/zap_native.rs $(addprefix $(srcdir)/,$(zap_rule_sources)) $(top_srcdir)/build-aux/rust-libtool.sh
 	$(AM_V_GEN)RUSTC="$(RUSTC)" ZAP_RUST_TARGET="$(ZAP_RUST_TARGET)" $(LIBTOOL) --tag=CC --mode=compile \
 	  $(SHELL) $(top_srcdir)/build-aux/rust-libtool.sh -c $(srcdir)/consensus/zap_native.rs -o $@
 LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a $(ZAP_RUST_LIB)
@@ -562,7 +562,7 @@ CRYPTO_HELPER_DIST += crypto/minotaurx/md_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/sph_md_helper.c
 
 CLEANFILES = $(EXTRA_LIBRARIES) $(ZAP_NODE_ENTRY) zap_rules.lo zap_rules.$(OBJEXT)
-EXTRA_DIST += $(ZAP_RUST_SOURCES) consensus/zap_native.rs consensus/zap.h zap_node.rs
+EXTRA_DIST += $(zap_rule_sources) consensus/zap_native.rs consensus/zap.h zap_node.rs
 
 CLEANFILES += *.gcda *.gcno
 CLEANFILES += compat/*.gcda compat/*.gcno

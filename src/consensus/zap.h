@@ -13,6 +13,12 @@ class uint256;
 // Hash buffers have Core's internal, little-endian order. The 24 difficulty
 // samples run newest first. Arrays passed into Rust remain valid for the call.
 extern "C" {
+size_t zap_base58_encode(const uint8_t* data, size_t length, uint8_t* out, size_t capacity);
+bool zap_base58_decode(const uint8_t* text, size_t length, uint8_t* out, size_t* written);
+bool zap_bech32_encode(const uint8_t* hrp, size_t prefix_len, const uint8_t* values, size_t length, bool bip350, uint8_t* tail);
+bool zap_bech32_decode(const uint8_t* text, size_t length, bool bip350, uint8_t* hrp90, uint8_t* values90,
+                       size_t* prefix_len, size_t* value_len);
+
 using ZapInputSequence = uint32_t (*)(const void*, size_t);
 using ZapMedianTime = int64_t (*)(const void*, int32_t);
 bool zap_tx_final(uint32_t lock, int32_t height, int64_t time, const void* tx, size_t count, ZapInputSequence seq);

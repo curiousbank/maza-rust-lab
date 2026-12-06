@@ -3,7 +3,7 @@
 //! Read Script instructions for validation, signature-operation accounting and
 //! witness program recognition. Pushed bytes are borrowed from the script.
 
-use core::slice;
+use super::bytes;
 
 const PUSHDATA1: u8 = 0x4c;
 const PUSHDATA2: u8 = 0x4d;
@@ -86,16 +86,6 @@ fn witness_version(script: &[u8]) -> Option<u8> {
         0 => Some(0),
         OP_1..=OP_16 => Some(*version - OP_1 + 1),
         _ => None,
-    }
-}
-
-// All entry points borrow the exact initialized byte count from a native
-// CScript. Its empty range is allowed to have a null pointer.
-pub(super) unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
-    if len == 0 {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(ptr, len) }
     }
 }
 

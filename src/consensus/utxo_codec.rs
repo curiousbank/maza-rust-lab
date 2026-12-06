@@ -3,7 +3,7 @@
 //! Compact on-disk encoding used by chainstate and block undo records. All
 //! integer arithmetic has the same unsigned 64-bit semantics as Core.
 
-use super::script::{bytes, pay_to_script_hash};
+use super::{bytes, script::pay_to_script_hash};
 
 #[no_mangle]
 extern "C" fn zap_compress_amount(mut amount: u64) -> u64 {
