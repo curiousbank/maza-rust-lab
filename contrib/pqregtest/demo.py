@@ -17,7 +17,7 @@ from segwit_addr import encode
 from protocol import (COIN, GENESIS, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend,
                       h, h2, receiving_program, signature_context, sized, u32)
 
-from rpc import LocalRPC, RpcError
+from rpc import LocalRPC, RpcError, open_directory
 
 FEE = 50_000
 ZERO = bytes(32)
@@ -32,11 +32,13 @@ class PrivateNode(LocalRPC):
     def __init__(self, binary, directory, tor_options=()):
         self.tor = bool(tor_options)
         self.data = directory / "chain"
-        self.data.mkdir(mode=0o700)
+        self.data.mkdir(mode=0o700, exist_ok=True)
+        fd = open_directory(self.data)
+        os.close(fd)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
-        self.args = [binary, "-mazapb", "-datadir=" + str(self.data),
+        self.args = [binary, "-zapcpu", "-datadir=" + str(self.data),
                      "-rpcport=" + str(self.port), "-assumevalid=" + GENESIS, "-listen=0", "-connect=0",
                      "-dnsseed=0", "-listenonion=0", "-upnp=0", "-par=1", "-printtoconsole=0", *tor_options]
 
@@ -47,9 +49,9 @@ class PrivateNode(LocalRPC):
                 check(self.process.poll() is None, "private node exited during startup")
                 try:
                     if self.rpc("getblockhash", 0) == GENESIS:
-                        check(self.rpc("getblockchaininfo")["chain"] == "mazapb", "wrong chain")
+                        check(self.rpc("getblockchaininfo")["chain"] == "zapcpu", "wrong chain")
                         check(self.rpc("getnetworkinfo")["networkactive"] == self.tor, "wrong network mode")
-                        log = (self.data / "mazapb/debug.log").read_text()
+                        log = (self.data / "zapcpu/debug.log").read_text()
                         check("Validating signatures for all blocks." in log, "assumevalid override was honored")
                         if not self.tor:
                             self.rpc("setnetworkactive", True)
@@ -63,6 +65,19 @@ class PrivateNode(LocalRPC):
             self.stop()
             raise
 
+    def mine_fixture(self, count, address, observer=None):
+        """Give disposable wallet fixtures realistic timestamps during accelerated mining."""
+        tip = self.rpc("getblockheader", self.rpc("getbestblockhash"))
+        blocks = []
+        for offset in range(1, count + 1):
+            timestamp = tip["time"] + offset * 120
+            self.rpc("setmocktime", timestamp)
+            if observer:
+                observer.rpc("setmocktime", timestamp)
+            blocks.extend(self.rpc("generatetoaddress", 1, address, 100000))
+        check(len(blocks) == count, "fixture work budget exhausted")
+        return blocks
+
     def stop(self):
         if self.process.poll() is None:
             self.process.terminate()
@@ -74,7 +89,7 @@ class PrivateNode(LocalRPC):
 
 
 
-def changed_block(original, signed, invalid, txid):
+def changed_block(node, original, signed, invalid, txid):
     """Remine the fixture with a wrong signature and otherwise correct commitments."""
     check(original[80] == 2 and original.endswith(signed), "expected exactly two transactions")
     cb = original[81:-len(signed)]
@@ -86,10 +101,11 @@ def changed_block(original, signed, invalid, txid):
     cb = cb.replace(old, old[:6] + commitment(invalid))
     cbid = h2(cb[:4] + cb[6:-38] + cb[-4:])
     prefix = original[:36] + h2(cbid + txid) + original[68:76]
-    check(original[72:76] == u32(0x207fffff), "private PoW target required")
+    bits = int.from_bytes(original[72:76], "little")
+    target = (bits & 0x007fffff) << (8 * ((bits >> 24) - 3))
     for nonce in range(10000):
         header = prefix + u32(nonce)
-        if nonce != 192 and int.from_bytes(h2(header), "little") <= (0x7fffff << 232):
+        if int(node.rpc("getcpuheaderhash", header.hex()), 16) <= target:
             return header + b"\2" + cb + invalid
     raise RuntimeError("private PoW fixture exhausted")
 
@@ -109,15 +125,15 @@ def exercise(node, openssl, directory, level):
                    "-pkeyopt", "context-string:" + context)
     rpc = node.rpc
     simple = b"\x51"
-    address = encode("mazapb", 0, h(simple))
-    blocks = rpc("generatetoaddress", 101, address)
+    address = encode("zapcpu", 0, h(simple))
+    blocks = node.mine_fixture(101, address)
     check(len(blocks) == 101, "mining fixture failed")
     coinbase = rpc("getblock", blocks[0], 2)["tx"][0]
     value = int(coinbase["vout"][0]["value"] * COIN)
     check(value > FEE * 2, "fixture output too small")
     funding = SingleInputSpend(coinbase["txid"], value - FEE, pq_script)
     funding_id = rpc("sendrawtransaction", funding.encode([simple]).hex())
-    rpc("generatetoaddress", 1, address)
+    node.mine_fixture(1, address)
     check(rpc("gettxout", funding_id, 0)["scriptPubKey"]["hex"] == pq_script.hex(), "funding script mismatch")
     spend = SingleInputSpend(funding_id, value - 2 * FEE, b"\0\x20" + h(simple))
     digest = spend.digest(pq_script, value - FEE)
@@ -152,18 +168,18 @@ def exercise(node, openssl, directory, level):
     wrapped_script = b"\xa9\x14" + hashlib.new("ripemd160", h(pq_script)).digest() + b"\x87"
     wrap_funding = SingleInputSpend(second["txid"], second_value - FEE, wrapped_script)
     wrap_id = rpc("sendrawtransaction", wrap_funding.encode([simple]).hex())
-    rpc("generatetoaddress", 1, address)
+    node.mine_fixture(1, address)
     wrapped = SingleInputSpend(wrap_id, second_value - 2 * FEE, b"\0\x20" + h(simple), sized(pq_script))
     wrap_sig = sign(wrapped.digest(pq_script, second_value - FEE))
     reject(wrapped.encode([wrap_sig, pk]), "P2SH-wrapped v2")
     signed = spend.encode([signature, pk])
     txid = h2(spend.encode())
     check(rpc("sendrawtransaction", signed.hex()) == txid[::-1].hex(), "mempool txid mismatch")
-    tip = rpc("generatetoaddress", 1, address)[0]
+    tip = node.mine_fixture(1, address)[0]
     check(txid[::-1].hex() in rpc("getblock", tip)["tx"], "spend missing from mined block")
     original = bytes.fromhex(rpc("getblock", tip, 0))
     rpc("invalidateblock", tip)
-    bad_block = changed_block(original, signed, spend.encode([bad_sig, pk]), txid)
+    bad_block = changed_block(node, original, signed, spend.encode([bad_sig, pk]), txid)
     result = rpc("submitblock", bad_block.hex())
     check(isinstance(result, str) and "script" in result.lower(), "invalid block rejection: "+str(result))
     rpc("reconsiderblock", tip)
@@ -177,7 +193,7 @@ def main():
     parser.add_argument("--openssl", default="openssl", help="OpenSSL 3.5+ executable")
     args = parser.parse_args()
     os.umask(0o077)
-    with tempfile.TemporaryDirectory(prefix="maza-mazapb-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="maza-zapcpu-") as tmp:
         directory = Path(tmp)
         node = PrivateNode(str(args.daemon.resolve(strict=True)), directory)
         # A misdirected invocation must refuse an existing wallet/config before startup.

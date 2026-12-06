@@ -20,8 +20,8 @@ const std::string CBaseChainParams::PQREGTEST = MAZA_RESEARCH_NETWORK;
 void AppendParamsHelpMessages(std::string& strUsage, bool debugHelp)
 {
     strUsage += HelpMessageGroup(_("Chain selection options:"));
-    strUsage += HelpMessageOpt("-mazapb", _("Use the private ML-DSA research chain (offline by default)."));
-    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -mazapb with a loopback P2P listener."));
+    strUsage += HelpMessageOpt("-zapcpu", _("Use the private ML-DSA research chain (offline by default)."));
+    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -zapcpu with a loopback P2P listener."));
     strUsage += HelpMessageOpt("-pqpeer=<onion>", _("Dial this v3 onion through local Tor; may be repeated."));
     strUsage += HelpMessageOpt("-pqsocksport=<port>", _("Local Tor SOCKS port on 127.0.0.1 (default 9050)."));
 
@@ -60,8 +60,8 @@ class CBaseRegTestParams : public CBaseChainParams
 public:
     explicit CBaseRegTestParams(bool pq = false)
     {
-        nRPCPort = pq ? 30443 : 19443;
-        strDataDir = pq ? "mazapb" : "regtest";
+        nRPCPort = pq ? 31443 : 19443;
+        strDataDir = pq ? "zapcpu" : "regtest";
     }
 };
 
@@ -96,9 +96,10 @@ void SelectBaseParams(const std::string& chain)
 
 std::string ChainNameFromCommandLine()
 {
-    if (!gArgs.GetBoolArg("-mazapb", false) || gArgs.GetBoolArg("-testnet", false) ||
+    if (!gArgs.GetBoolArg("-zapcpu", false) || gArgs.GetBoolArg("-testnet", false) ||
+        gArgs.GetBoolArg("-mazapb", false) || gArgs.GetBoolArg("-mazaqr", false) ||
         gArgs.GetBoolArg("-regtest", false) || gArgs.GetBoolArg("-pqregtest", false) ||
-        gArgs.GetBoolArg("-mazaqr", false))
-        throw std::runtime_error("This binary requires -mazapb alone as its chain selector");
+        gArgs.GetBoolArg("-zaqcpu", false))
+        throw std::runtime_error("This binary requires -zapcpu alone as its chain selector");
     return CBaseChainParams::PQREGTEST;
 }

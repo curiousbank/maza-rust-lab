@@ -58,7 +58,7 @@ def check_vectors(exe, lab):
 def check_private_files(lab):
     data = lab / "file-check"
     data.mkdir()
-    chain = data / "mazapb"
+    chain = data / "zapcpu"
     chain.mkdir()
     cookie = chain / ".cookie"
     cookie.write_bytes(b"__cookie__:" + b"0"*64)
@@ -119,13 +119,13 @@ def exercise(args, lab, origin, observer):
     # Old checksums and unrecognized profiles must not produce payable addresses.
     from segwit_addr import encode
     program = destination(addresses[87])[2:]
-    for invalid in (encode("mazapb", 2, program), address(bytes([65])+h(b"x")), address(bytes([99])+h(b"x"))):
+    for invalid in (encode("zapcpu", 2, program), address(bytes([65])+h(b"x")), address(bytes([99])+h(b"x"))):
         check(not origin.rpc("validateaddress", invalid)["isvalid"], "invalid receiving address accepted")
     file = lab / "note.bin"
     file.write_bytes(bytes(range(32)))
     message = "MAZA science 🧪"
     for payer, recipient in ((44, 65), (65, 87), (87, 44)):
-        block = origin.rpc("generatetoaddress", 101, addresses[payer])[0]
+        block = origin.mine_fixture(101, addresses[payer], observer)[0]
         funding = origin.rpc("getblock", block, 2)["tx"][0]
         args_spend = ["spend", "--datadir", origin.data, "--rpcport", origin.port, "--txid", funding["txid"],
                       "--vout", 0, "--to", addresses[recipient], "--fee-payus", 50000]
@@ -151,7 +151,7 @@ def exercise(args, lab, origin, observer):
         check(parsed["txid"] not in origin.rpc("getrawmempool"), "sign-only submitted a transaction")
         txid = wallet(*args_spend, "--key", keys[payer], *payload, "--submit")
         check(txid == parsed["txid"], "signed and submitted outputs differ")
-        tip = origin.rpc("generatetoaddress", 1, addresses[payer])[0]
+        tip = origin.mine_fixture(1, addresses[payer], observer)[0]
         until(lambda: observer.rpc("getbestblockhash") == tip, "peer block synchronization")
         records = json.loads(wallet("read", "--datadir", observer.data, "--rpcport", observer.port,
                                     "--txid", txid, "--block", tip))
@@ -228,7 +228,7 @@ def check_large_records(args, lab, wallet, origin, observer, signing_key, payer,
     file = lab / "large.bin"
     file.write_bytes(bytes(range(256)) * 16)
     for sealed in (False, True):
-        block = origin.rpc("generatetoaddress", 101, payer)[0]
+        block = origin.mine_fixture(101, payer, observer)[0]
         prev = origin.rpc("getblock", block, 2)["tx"][0]["txid"]
         pay = ["spend", "--key", signing_key, "--datadir", origin.data, "--rpcport", origin.port,
                "--txid", prev, "--vout", 0, "--to", recipient, "--fee-payus", 50000]
@@ -246,7 +246,7 @@ def check_large_records(args, lab, wallet, origin, observer, signing_key, payer,
         locate = ["--datadir", observer.data, "--rpcport", observer.port, "--txid", txid]
         if sealed:
             wallet("open", *locate, "--identity", inbox, fail=True)
-        tip = origin.rpc("generatetoaddress", 1, payer)[0]
+        tip = origin.mine_fixture(1, payer, observer)[0]
         until(lambda: observer.rpc("getbestblockhash") == tip, "confirmed record replication")
         rows = json.loads(wallet("read", *locate, "--block", tip))
         if sealed:
@@ -293,7 +293,7 @@ def main():
     p.add_argument("--openssl", default="openssl")
     p.add_argument("--age", default="age")
     p.add_argument("--age-keygen", default="age-keygen")
-    p.add_argument("--onion", help="test fixture v3 service mapping virtual port 30444 to the origin P2P port")
+    p.add_argument("--onion", help="test fixture v3 service mapping virtual port 31444 to the origin P2P port")
     p.add_argument("--origin-p2p-port", type=int, default=39544)
     p.add_argument("--socks-port", type=int, default=9050)
     args = p.parse_args()
@@ -310,7 +310,7 @@ def main():
         observer = origin
         for extra in (["-pqtor", "-bind=0.0.0.0"], ["-pqtor", "-pqpeer=example.com"],
                       ["-pqtor", "-pqpeer="+"a"*56+".onion"], ["-pqtor", "-pqsocksport=65536"]):
-            refusal = subprocess.run([binary, "-mazapb", "-datadir="+str(origin.data), *extra],
+            refusal = subprocess.run([binary, "-zapcpu", "-datadir="+str(origin.data), *extra],
                                      capture_output=True, timeout=6)
             check(refusal.returncode != 0, "unsafe experimental network configuration accepted")
         origin.args.append("-txindex=1")

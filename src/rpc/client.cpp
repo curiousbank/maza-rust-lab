@@ -26,6 +26,7 @@ public:
  */
 static const CRPCConvertParam vRPCConvertParams[] =
 {
+    { "getcpuinfo", 0, "height" },
     { "setmocktime", 0, "timestamp" },
     { "generate", 0, "nblocks" },
     { "generate", 1, "maxtries" },

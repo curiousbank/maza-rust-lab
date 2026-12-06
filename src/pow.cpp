@@ -176,8 +176,11 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
         nActualTimespan = nTargetTimespan*3;
 
     // Retarget
-    bnNew *= nActualTimespan;
-    bnNew /= nTargetTimespan;
+    // Compute floor(target * actual / targetTime) without overflowing the
+    // 256-bit intermediate at the CPU network's easy initial difficulty.
+    const arith_uint256 q = bnPastTargetAvg / nTargetTimespan;
+    const arith_uint256 r = bnPastTargetAvg - q * nTargetTimespan;
+    bnNew = q * nActualTimespan + (r * nActualTimespan) / nTargetTimespan;
 
     if (bnNew > bnPowLimit) {
         bnNew = bnPowLimit;

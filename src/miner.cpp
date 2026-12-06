@@ -157,16 +157,8 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
     pblock->nVersion = ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
 
-    // Maza: MinotaurX+Hive1.2: Refuse to attempt to create a non-sha256 block before activation
-    if (!IsMinotaurXEnabled(pindexPrev, chainparams.GetConsensus()) && powType != 0)
-        throw std::runtime_error("Error: Won't attempt to create a non-sha256 block before MinotaurX activation");
-
-    // Maza: MinotaurX+Hive1.2: If MinotaurX is enabled, and we're not creating a Hive block, encode desired pow type.
-    if (!hiveProofScript && IsMinotaurXEnabled(pindexPrev, chainparams.GetConsensus())) {
-        if (powType >= NUM_BLOCK_TYPES)
-            throw std::runtime_error("Error: Unrecognised pow type requested");
-        pblock->nVersion |= powType << 16;
-    }
+    if (powType != POW_TYPE_MINOTAURX)
+        throw std::runtime_error("CPU network requires MinotaurX");
 
     // -regtest only: allow overriding block.nVersion with
     // -blockversion=N to test forking scenarios

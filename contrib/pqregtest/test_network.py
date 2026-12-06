@@ -12,8 +12,8 @@ parser.add_argument("--cli", type=Path, required=True)
 args=parser.parse_args()
 exe=str(args.daemon.resolve(strict=True))
 cli=str(args.cli.resolve(strict=True))
-name="mazapb"
-other="mazaqr"
+name="zapcpu"
+other="zaqcpu"
 os.umask(0o077)
 with tempfile.TemporaryDirectory() as t:
     d=Path(t)
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as t:
         changed=coinbase.replace(prefix,b'\x51\x06'+other.encode())
         merkle=bytes.fromhex(node.rpc('decoderawtransaction',changed.hex())['txid'])[::-1]
         header=block[:36]+merkle+block[68:76]
-        nonce=next(n for n in range(10000) if n!=192 and int.from_bytes(h2(header+u32(n)),'little')<=0x7fffff<<232)
+        nonce=next(n for n in range(10000) if int(node.rpc('getcpuheaderhash',(header+u32(n)).hex()),16)<=0x3ffff<<232)
         assert node.rpc('submitblock',(header+u32(nonce)+b'\x01'+changed).hex())=='bad-cb-height'
         assert node.rpc('getbestblockhash')==tip
         print(json.dumps(dict(network=name,genesis=GENESIS,reward_txid=cbid,foreign_address_rejected=True,

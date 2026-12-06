@@ -435,33 +435,33 @@ public:
             consensus.vDeployments[which].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         }
         consensus.powForkTime = UINT32_MAX;
-        consensus.nPowDGWHeight = INT_MAX;
-        consensus.fPowNoRetargeting = true;
-        consensus.fPowAllowMinDifficultyBlocks = true;
-        consensus.powLimitSHA = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+        consensus.nPowDGWHeight = 1; // Single-algorithm Dark Gravity Wave after warmup.
+        consensus.fPowNoRetargeting = false;
+        consensus.fPowAllowMinDifficultyBlocks = false; // MAZA mainnet subsidy schedule.
+        consensus.powLimitSHA = uint256S("03ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
         for (auto& limit : consensus.powTypeLimits) limit = consensus.powLimitSHA;
         consensus.powLimit = consensus.powLimitSHA;
         consensus.startingDifficulty = consensus.powLimitSHA;
-        genesis = CreateGenesisBlock("MAZAPB test network | Pinball Protocols | 2026-12-05", CScript() << OP_RETURN,
-                                     1796515201, 1, 0x207fffff, 1, 0);
+        genesis = CreateGenesisBlock("ZAPCPU CPU research genesis | Pinball Protocols | 2026-12-05", CScript() << OP_RETURN,
+                                     1796515309, 2, 0x2003ffff, 1, 0);
         consensus.hashGenesisBlock = genesis.GetHash();
         assert(consensus.hashGenesisBlock == uint256S(MAZA_RESEARCH_GENESIS));
         checkpointData.mapCheckpoints = {{0, consensus.hashGenesisBlock}};
         chainTxData = {0, 0, 0};
         pchMessageStart[0] = 0xd3; pchMessageStart[1] = 0x50;
-        pchMessageStart[2] = 0x42; pchMessageStart[3] = 0xe2;
-        nDefaultPort = 30444;
+        pchMessageStart[2] = 0x42; pchMessageStart[3] = 0x31;
+        nDefaultPort = 31444;
         vSeeds.clear();
         vFixedSeeds.clear();
         fMineBlocksOnDemand = true;
         fRequireStandard = false;
         fDefaultConsistencyChecks = true;
-        bech32_hrp = "mazapb";
-        base58Prefixes[PUBKEY_ADDRESS] = {76};
-        base58Prefixes[SCRIPT_ADDRESS] = {126};
-        base58Prefixes[SECRET_KEY] = {206};
-        base58Prefixes[EXT_PUBLIC_KEY] = {0x05,0x71,0x42,0x01};
-        base58Prefixes[EXT_SECRET_KEY] = {0x05,0x71,0x42,0x02};
+        bech32_hrp = "zapcpu";
+        base58Prefixes[PUBKEY_ADDRESS] = {81};
+        base58Prefixes[SCRIPT_ADDRESS] = {131};
+        base58Prefixes[SECRET_KEY] = {211};
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x05,0x72,0x42,0x01};
+        base58Prefixes[EXT_SECRET_KEY] = {0x05,0x72,0x42,0x02};
     }
 };
 

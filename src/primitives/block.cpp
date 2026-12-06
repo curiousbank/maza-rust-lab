@@ -6,6 +6,7 @@
 #include <primitives/block.h>
 
 #include <hash.h>
+#include <streams.h>
 #include <tinyformat.h>
 #include <utilstrencodings.h>
 #include <crypto/common.h>
@@ -44,7 +45,12 @@ uint256 CBlockHeader::MinotaurHashString(std::string data) {
 // Maza: MinotaurX+Hive1.2: Get pow hash based on block type and UASF activation
 uint256 CBlockHeader::GetPoWHash() const
 {
-    
+    if (Params().GetConsensus().pqRegtest) {
+        CDataStream header(SER_NETWORK, PROTOCOL_VERSION);
+        header << *this;
+        return Minotaur(header.begin(), header.end(), true);
+    }
+
         if (nTime <= Params().GetConsensus().powForkTime)                                 // Check for MinotaurX activation (Note: This is a safe check, so long as we are only considering blocks since LCC forked from LTC)
             return GetHash();                                       // MinotaurX not activated; definitely sha256
 

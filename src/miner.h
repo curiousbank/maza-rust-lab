@@ -170,7 +170,7 @@ public:
     /** Construct a new block template with coinbase to scriptPubKeyIn */
     // Maza: Hive: If hiveProofScript is passed, create a Hive block instead of a PoW block
     // Maza: MinotaurX+Hive1.2: Accept POW_TYPE arg
-    std::unique_ptr<CBlockTemplate> CreateNewBlock(const CScript& scriptPubKeyIn, bool fMineWitnessTx=true, const CScript* hiveProofScript=nullptr, const POW_TYPE powType=POW_TYPE_SHA256);
+    std::unique_ptr<CBlockTemplate> CreateNewBlock(const CScript& scriptPubKeyIn, bool fMineWitnessTx=true, const CScript* hiveProofScript=nullptr, const POW_TYPE powType=POW_TYPE_MINOTAURX);
 
 private:
     // utility functions

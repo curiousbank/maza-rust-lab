@@ -1160,6 +1160,7 @@ CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
     }
     
     
+    if (halvings >= 63) return nMinSubsidy;
     nSubsidy >>= halvings;
 	if (nSubsidy < nMinSubsidy)
         nSubsidy = nMinSubsidy;
@@ -3123,6 +3124,7 @@ bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& pa
 bool IsMinotaurXEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
 {
     LOCK(cs_main);
+    if (params.pqRegtest) return false; // CPU networks always use single-algorithm DGW.
     return (VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_MINOTAURX, versionbitscache) == THRESHOLD_ACTIVE);
 }
 

@@ -521,7 +521,7 @@ std::string HelpMessage(HelpMessageMode mode)
     strUsage += HelpMessageOpt("-hiveearlyabort", strprintf(_("Abort Hive checking as quickly as possible when a new block comes in. This should be left enabled unless performance degradation is observed. (default: %u)"), DEFAULT_HIVE_EARLY_OUT));
 
     // Maza: MinotaurX+Hive1.2: Allow switching of default pow algo via conf / command line, for miners that can't easily adjust their getblocktemplate calls
-    strUsage += HelpMessageOpt("-powalgo=sha256d|minotaurx", strprintf(_("Default pow mining algorithm. Miners who can't easily adjust their getblocktemplate calls should use this argument to set their preferred mining algorithm. (default: %s)"), DEFAULT_POW_TYPE));
+    strUsage += HelpMessageOpt("-powalgo=minotaurx", strprintf(_("Default pow mining algorithm. Miners who can't easily adjust their getblocktemplate calls should use this argument to set their preferred mining algorithm. (default: %s)"), DEFAULT_POW_TYPE));
     return strUsage;
 }
 
@@ -931,7 +931,7 @@ bool AppInitParameterInteraction()
     const bool researchTor = gArgs.GetBoolArg("-pqtor", false);
     if ((researchTor && !chainparams.GetConsensus().pqRegtest) ||
         (!researchTor && (gArgs.IsArgSet("-pqpeer") || gArgs.IsArgSet("-pqsocksport"))))
-        return InitError("-pqtor requires -mazapb, and -pqpeer/-pqsocksport require -pqtor");
+        return InitError("-pqtor requires -zapcpu, and -pqpeer/-pqsocksport require -pqtor");
     if (researchTor) {
         int32_t port;
         if (!ParseInt32(gArgs.GetArg("-pqsocksport", "9050"), &port) || port < 1 || port > 65535)

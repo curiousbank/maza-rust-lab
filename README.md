@@ -1,6 +1,8 @@
-# MAZAPB research test network
+# Quantum Pinball · ZAP CPU network
 
-This branch runs an independent MAZA-derived ledger using disposable test coins. Start it with `-mazapb` and a dedicated data directory. Its genesis is `0474bacd8387022360a12c63e20f94ebeb36319ca435728f9d6e9fad7e9226b5`. Wallet addresses begin with `mazapb1`. The default loopback RPC port is 30443, and the optional Tor v3 P2P port is 30444. Supply has no peg or redemption against MAZA. Blocks are generated on demand and the test proof of work offers no economic finality.
+This branch runs an independent MAZA-derived ledger using disposable test coins. Start it with `-zapcpu` and a dedicated data directory. Its genesis is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. Wallet addresses begin with `zapcpu1`. The default loopback RPC port is 31443, and the optional Tor v3 P2P port is 31444. Supply has no peg or redemption against MAZA. Every block uses MinotaurX CPU proof of work. The target interval is two minutes.
+
+**Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). [Live chain readings](https://maza.cash/) · [Run a node, mine, or open the ↑/↓ farm panel](doc/cpu.md).
 
 A public development fork by Whalebone and **#HAPPYTIMEDEPT**. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and provides a first Rust component.
 
@@ -8,7 +10,7 @@ The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#
 
 ## Join the test network
 
-With a local Tor SOCKS listener, run the built daemon with `-mazapb -pqtor -pqpeer=46wrpt4pnd3arcu4y74crtq4g5jaj5sykjclvtnetyy4ivcbisic7zyd.onion` and a dedicated data directory. Verify the genesis above with `getblockhash 0`. [Setup and wallet commands](doc/pqregtest.md).
+With a local Tor SOCKS listener, run the built daemon with `-zapcpu -pqtor -pqpeer=2l34fem5zvqqgmzxkjjsortxmvipnjj6mydml5ky3kaxdnmthdsm62id.onion` and a dedicated data directory. Verify the genesis above with `getblockhash 0`. [Setup and wallet commands](doc/pqregtest.md).
 
 ## Choose a signature profile
 

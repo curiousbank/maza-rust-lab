@@ -141,8 +141,8 @@ def main():
     for cmd in (new, receive, pay):
         cmd.add_argument("--key", required=True, type=Path)
     for cmd in (pay, read, decrypt):
-        cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local mazapb directory")
-        cmd.add_argument("--rpcport", type=int, default=30443)
+        cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local zapcpu directory")
+        cmd.add_argument("--rpcport", type=int, default=31443)
         cmd.add_argument("--txid", required=True, type=txid)
     for cmd in (read, decrypt):
         cmd.add_argument("--block", type=txid, help="containing block hash for nodes without a transaction index")

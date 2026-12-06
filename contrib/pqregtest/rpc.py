@@ -38,7 +38,7 @@ def open_directory(path, *, dir_fd=None):
 def research_cookie(datadir):
     base = open_directory(datadir)
     try:
-        chain = open_directory("mazapb", dir_fd=base)
+        chain = open_directory("zapcpu", dir_fd=base)
         try:
             cookie = private_bytes(".cookie", 75, dir_fd=chain)
         finally:
@@ -56,7 +56,7 @@ class LocalRPC:
         self.port = port
 
     def verify_chain(self):
-        if self.rpc("getblockhash", 0) != GENESIS or self.rpc("getblockchaininfo")["chain"] != "mazapb":
+        if self.rpc("getblockhash", 0) != GENESIS or self.rpc("getblockchaininfo")["chain"] != "zapcpu":
             raise ValueError("Expected the MAZA PQ research chain")
 
     def rpc(self, method, *params):
