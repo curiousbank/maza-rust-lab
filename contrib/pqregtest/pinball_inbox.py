@@ -2,7 +2,7 @@
 import re
 
 from asset_instruction import parse_instruction
-from handoff import verify_handoff
+from handoff import ConfirmedBlocks, verify_handoff
 from sealed import confirmed_message
 
 # Compatible with SQLite and PostgreSQL. The example reader uses Python DB-API SQLite parameters.
@@ -36,7 +36,7 @@ def read_for_member(db, authenticated_member_id, txid, node, identity, *, vout=1
 
 def verify_asset_operation_for_member(db, authenticated_member_id, inscription_txid, node, identity, *,
                                       approved_json, previous_block, previous_owner, txid, block, confirmations=6,
-                                      vout=1, age="age"):
+                                      vout=1, age="age", _checkpoint=None):
     """Return a historical registry event. The trusted caller supplies its independently approved terms and anchor."""
     opened = read_for_member(db, authenticated_member_id, inscription_txid, node, identity, vout=vout,
                              age=age, with_commitment=True)
@@ -47,6 +47,11 @@ def verify_asset_operation_for_member(db, authenticated_member_id, inscription_t
                              previous_block=previous_block, previous_owner=previous_owner,
                              previous_vout=instruction["previous_vout"], to=instruction["recipient"],
                              envelope_sha256=opened["envelope_sha256"], confirmations=confirmations)
+    checkpoint = _checkpoint or ConfirmedBlocks(node, receipt["observed_tip"], confirmations)
+    if checkpoint.node is not node or checkpoint.tip != receipt["observed_tip"] or checkpoint.confirmations != confirmations:
+        raise ValueError("Chain checkpoint changed during verification")
+    for required in (previous_block, opened["block"], block):
+        checkpoint.require(required)
     publication = node.rpc("getblockheader", opened["block"])
     settlement = node.rpc("getblockheader", block)
     if (publication["confirmations"] < confirmations or settlement["confirmations"] < confirmations

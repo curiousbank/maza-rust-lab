@@ -7,6 +7,38 @@ from protocol import COIN, destination, record_script
 ASSET_CARRIER_MIN = 1_000
 
 
+class ConfirmedBlocks:
+    """Verify depth and ancestry at one explicit tip, reusing the header walk for an entire read."""
+
+    def __init__(self, node, tip, confirmations):
+        if type(confirmations) is not int or confirmations < 1:
+            raise ValueError("Expected a positive confirmation depth")
+        self.node = node
+        self.tip = tip
+        self.confirmations = confirmations
+        self.oldest = node.rpc("getblockheader", tip)
+        if self.oldest["hash"] != tip:
+            raise ValueError("Unexpected checkpoint header")
+        self.height = self.oldest["height"]
+        self.heights = {tip: self.height}
+
+    def require(self, block):
+        height = self.heights.get(block)
+        if height is None:
+            height = self.node.rpc("getblockheader", block)["height"]
+        if self.height - height + 1 < self.confirmations:
+            raise ValueError("Insufficient confirmation depth at the observed tip")
+        while self.oldest["height"] > height:
+            parent = self.oldest["previousblockhash"]
+            header = self.node.rpc("getblockheader", parent)
+            if header["hash"] != parent or header["height"] != self.oldest["height"] - 1:
+                raise ValueError("Invalid parent in checkpoint ancestry")
+            self.heights[parent] = header["height"]
+            self.oldest = header
+        if block not in self.heights:
+            raise ValueError("Asset history is outside the observed tip's ancestry")
+
+
 def verify_handoff(node, *, txid, block, previous_txid, previous_block, previous_owner,
                    previous_vout, to, envelope_sha256, confirmations=6):
     """Check one historical transition from a Pinball-registered outpoint."""

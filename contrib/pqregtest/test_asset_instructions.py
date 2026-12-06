@@ -13,9 +13,10 @@ from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
-from asset_book import read_asset_book, require_ancestors
+from asset_book import read_asset_book
 from asset_instruction import parse_instruction
 from demo import PrivateNode, check
+from handoff import ConfirmedBlocks
 from pinball_inbox import GRANT_TABLE, verify_asset_operation_for_member
 from protocol import GENESIS
 
@@ -120,7 +121,7 @@ def exercise(node, lab, db, args):
     refused(lambda: book(operations, {}), PermissionError, "issuer outpoint")
     refused(lambda: book(operations[2:]), ValueError, "parent Thing")
     unresolved = book(operations[:1])[ids[0]]
-    check(unresolved["state"] == "spent_without_verified_successor" and unresolved["owner"] is None,
+    check(unresolved["state"] == "carrier_unverified" and unresolved["owner"] is None,
           "unindexed spend claimed as current")
     reversed_block = operations[1]["block"]
     node.rpc("invalidateblock", reversed_block)
@@ -143,9 +144,14 @@ def exercise(node, lab, db, args):
 
     node.rpc("invalidateblock", late_block)
     alternate = node.mine_fixture(1, owners[2])[0]
-    require_ancestors(node, alternate, {alternate, previous_block})
-    refused(lambda: require_ancestors(node, alternate, {late_block}), ValueError, "ancestry")
-    refused(lambda: require_ancestors(node, alternate, {alternate, late_block}), ValueError, "two branches")
+    checkpoint = ConfirmedBlocks(node, alternate, 1)
+    checkpoint.require(alternate)
+    checkpoint.require(previous_block)
+    refused(lambda: checkpoint.require(late_block), ValueError, "ancestry")
+    node.mine_fixture(2, owners[2])
+    check(node.rpc("getblockheader", alternate)["confirmations"] == 3, "expected the current chain to be taller")
+    shallow_checkpoint = ConfirmedBlocks(node, alternate, 2)
+    refused(lambda: shallow_checkpoint.require(alternate), ValueError, "depth at the observed tip")
 
 
 if __name__ == "__main__":

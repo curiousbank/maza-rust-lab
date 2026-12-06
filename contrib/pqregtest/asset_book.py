@@ -1,27 +1,7 @@
 """Replay application-approved Pinball asset events using a local research node."""
+from handoff import ConfirmedBlocks
 from pinball_inbox import verify_asset_operation_for_member
 from protocol import destination
-
-
-def require_ancestors(node, tip, block_hashes):
-    """Follow immutable parent links so every accepted receipt belongs to this exact tip."""
-    expected = {}
-    for block_hash in block_hashes:
-        height = node.rpc("getblockheader", block_hash)["height"]
-        if height in expected and expected[height] != block_hash:
-            raise ValueError("Asset history contains two branches at the same height")
-        expected[height] = block_hash
-    lowest = min(expected, default=0)
-    cursor = tip
-    while expected:
-        header = node.rpc("getblockheader", cursor)
-        height = header["height"]
-        if header["hash"] != cursor or expected.pop(height, cursor) != cursor:
-            raise ValueError("Asset history is outside the observed tip's ancestry")
-        if expected:
-            if "previousblockhash" not in header or height <= lowest:
-                raise ValueError("Asset history is outside the observed tip's ancestry")
-            cursor = header["previousblockhash"]
 
 
 def read_asset_book(db, member, node, identity, operations, issue_anchors, *, confirmations=6, age="age"):
@@ -32,15 +12,15 @@ def read_asset_book(db, member, node, identity, operations, issue_anchors, *, co
         raise ValueError("Expected a positive confirmation depth")
     node.verify_chain()
     tip = node.rpc("getbestblockhash")
+    checkpoint = ConfirmedBlocks(node, tip, confirmations)
     assets = {}
     seen = {}
     spent = set()
-    blocks = set()
     for op in operations:
         event = verify_asset_operation_for_member(
             db, member, op["inscription_txid"], node, identity, approved_json=op["approved_json"],
             previous_block=op["previous_block"], previous_owner=op["previous_owner"],
-            txid=op["txid"], block=op["block"], confirmations=confirmations, age=age,
+            txid=op["txid"], block=op["block"], confirmations=confirmations, age=age, _checkpoint=checkpoint,
         )
         terms = event["instruction"]
         registered = assets.get(terms["asset_id"])
@@ -69,13 +49,11 @@ def read_asset_book(db, member, node, identity, operations, issue_anchors, *, co
         }
         seen[outpoint] = event
         spent.add(previous)
-        blocks.update((op["previous_block"], event["inscription_block"], receipt["block"]))
 
-    require_ancestors(node, tip, blocks)
     for asset in assets.values():
         output = node.rpc("gettxout", *asset["outpoint"], False)
         if output is None:
-            asset.update(owner=None, state="spent_without_verified_successor")
+            asset.update(owner=None, state="carrier_unverified")
         elif output["bestblock"] != tip or output["scriptPubKey"]["hex"] != destination(asset["owner"]).hex():
             raise ValueError("Current carrier does not match the observed chain")
         else:
