@@ -30,6 +30,8 @@ Choose when creating a key. Its address commits to the required profile. Each ne
 
 [Build the node and run the wallet](doc/pqregtest.md#build-and-run) · [Send and read an inscription](doc/pqregtest.md#messages-and-inscriptions) · [Seal and look up an inbox message](doc/pqregtest.md#pinball-inbox) · [Connect two nodes over Tor](doc/pqregtest.md#tor-v3-peering) · [Pinball Signals and asset handoffs](doc/pinball-assets.md)
 
+On the research chain, a Pinball app can register a Thing or an Extra and follow its ownership through signed transfers. It can decrypt the proposed terms using an authorized inbox and check them against the confirmed spend. [Try encrypted asset registration and transfer](doc/pinball-assets.md#encrypted-registration-and-transfer)
+
 The ZAP daemon starts in Rust and uses Rust to validate CPU proof of work, calculate difficulty and enforce block rewards. Its MAZA Core backend still manages Tor networking, the UTXO database and scripts. The unchanged hash and ML-DSA implementations supply the cryptographic primitives. The Python wallet signs through OpenSSL. An offline Rust reader decodes public inscription records and exports sealed envelopes. [Build and verify the Rust node](doc/pqregtest.md#rust-node) · [Run the record reader](doc/pqregtest.md#rust-record-reader) · [MAZA Core 0.16.4 baseline](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430)
 
 ## Upstream project notes
