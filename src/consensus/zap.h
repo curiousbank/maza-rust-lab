@@ -52,6 +52,12 @@ uint32_t zap_script_sigops(const uint8_t* script, size_t length, bool accurate, 
 uint32_t zap_redeem_sigops(const uint8_t* script, size_t length, uint32_t multisig_limit);
 bool zap_script_push_only(const uint8_t* script, size_t length);
 bool zap_script_valid_ops(const uint8_t* script, size_t length, uint8_t max_opcode, size_t max_element);
+enum class ZapSignatureForm : uint8_t { InvalidDer, KnownHashType, UnknownHashType };
+enum class ZapPublicKeyForm : uint8_t { Invalid, Compressed, Uncompressed };
+ZapSignatureForm zap_script_signature(const uint8_t* data, size_t length);
+ZapPublicKeyForm zap_script_public_key(const uint8_t* data, size_t length);
+bool zap_script_truth(const uint8_t* data, size_t length);
+bool zap_script_minimal_push(const uint8_t* data, size_t length, uint8_t opcode);
 bool zap_script_p2sh(const uint8_t* script, size_t length);
 int32_t zap_script_witness_version(const uint8_t* script, size_t length);
 
