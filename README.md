@@ -8,6 +8,8 @@ A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quant
 
 To run the live ZAP test network, build the [Rust CPU daemon on `experiment/zap-cpu`](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pqregtest.md#rust-node). Rust handles node startup, proof of work, difficulty and block rewards. MAZA Core handles transaction scripts, storage and Tor v3 networking. [View ZAP blocks](https://maza.cash/#zap-blocks).
 
+The ZAP wallet can register a Pinball Thing or Extra on the research chain. A Pinball inbox can decrypt its proposed transfer, and the asset reader can verify the owner's signature and confirmed transaction history. [Try encrypted asset registration and transfer](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pinball-assets.md#encrypted-registration-and-transfer).
+
 The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. One payment can carry a public message, a file, or a message encrypted to a Pinball inbox. Each holds up to 4 KiB of original content. The transaction ID locates it after confirmation. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.
 
 ## Choose a signature profile
