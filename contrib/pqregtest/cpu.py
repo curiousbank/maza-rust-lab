@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Operate a local CPU research node or run a disposable multi-node exercise."""
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import fcntl
 import json
 from pathlib import Path
@@ -35,6 +35,13 @@ def inspect(node):
     return dict(network=info["chain"], height=info["blocks"], headers=info["headers"],
                 tip=info["bestblockhash"], chainwork=info["chainwork"],
                 peers=node.rpc("getconnectioncount"), rules=rules)
+
+
+@contextmanager
+def mining_lock(datadir):
+    with chain_directory(datadir) as directory:
+        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
 
 
 def mine(node, address, tries):
@@ -115,8 +122,7 @@ def main():
         return
     # Lock the existing private chain directory (no wallet or lock file is created).
     node.verify_chain()
-    with chain_directory(args.datadir) as fd:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with mining_lock(args.datadir):
         for index in range(args.batches):
             if index:
                 time.sleep(args.rest)

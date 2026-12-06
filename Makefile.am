@@ -37,7 +37,7 @@ OSX_INSTALLER_ICONS=$(top_srcdir)/src/qt/res/icons/bitcoin.icns
 OSX_PLIST=$(top_builddir)/share/qt/Info.plist #not installed
 OSX_QT_TRANSLATIONS = da,de,es,hu,ru,uk,zh_CN,zh_TW
 
-DIST_DOCS = $(wildcard doc/*.md) $(wildcard doc/release-notes/*.md)
+DIST_DOCS = $(patsubst $(srcdir)/%,%,$(wildcard $(srcdir)/doc/*.md $(srcdir)/doc/release-notes/*.md))
 DIST_CONTRIB = $(top_srcdir)/contrib/bitcoin-cli.bash-completion \
 	       $(top_srcdir)/contrib/bitcoin-tx.bash-completion \
 	       $(top_srcdir)/contrib/bitcoind.bash-completion \
@@ -221,9 +221,9 @@ endif
 
 dist_noinst_SCRIPTS = autogen.sh
 
-EXTRA_DIST = rust/Cargo.toml rust/src/main.rs rust/test_vectors.py doc/pqregtest.md contrib/pqregtest/demo.py contrib/pqregtest/wallet.py \
+EXTRA_DIST = rust/Cargo.toml rust/src/main.rs rust/test_vectors.py contrib/pqregtest/demo.py contrib/pqregtest/wallet.py \
   contrib/pqregtest/protocol.py contrib/pqregtest/sealed.py contrib/pqregtest/pinball_inbox.py contrib/pqregtest/rpc.py contrib/pqregtest/test_wallet.py \
-  doc/pinball-assets.md contrib/pqregtest/test_pinball_signal.py \
+  contrib/pqregtest/test_pinball_signal.py \
   contrib/pqregtest/asset_book.py contrib/pqregtest/asset_instruction.py contrib/pqregtest/handoff.py contrib/pqregtest/test_asset_instructions.py \
   contrib/pqregtest/cpu.py contrib/pqregtest/farm.py contrib/pqregtest/cpu-genesis.json \
   contrib/pqregtest/test_cpu.py contrib/pqregtest/test_network.py contrib/pqregtest/test_rust_rules.py contrib/pqregtest/test_rust_node.py \
