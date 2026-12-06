@@ -17,6 +17,17 @@ class RpcError(Exception):
     pass
 
 
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate field in local RPC response")
+    return fields
+
+
+def reject_nonfinite(_value):
+    raise ValueError("Non-finite number in local RPC response")
+
+
 def private_bytes(path, limit, *, dir_fd=None):
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(path, flags, dir_fd=dir_fd), "rb") as stream:
@@ -76,7 +87,7 @@ class LocalRPC:
             raw = response.read(16_000_001)
             if len(raw) > 16_000_000:
                 raise ValueError("RPC response exceeded size limit")
-            data = json.loads(raw, parse_float=Decimal)
+            data = json.loads(raw, parse_float=Decimal, parse_constant=reject_nonfinite, object_pairs_hook=unique_fields)
         finally:
             conn.close()
         if (not isinstance(data, dict) or type(data.get("id")) is not int or data["id"] != 1

@@ -11,7 +11,7 @@ class LocalReplyTest(unittest.TestCase):
         with patch("rpc.research_cookie", return_value=b"fixture"), patch("rpc.http.client.HTTPConnection") as http:
             response = http.return_value.getresponse.return_value
             response.status = status
-            response.read.return_value = json.dumps(reply).encode()
+            response.read.return_value = reply if isinstance(reply, bytes) else json.dumps(reply).encode()
             try:
                 return LocalRPC(None, 1).rpc("getblockcount")
             finally:
@@ -21,6 +21,16 @@ class LocalReplyTest(unittest.TestCase):
         for result in (0, None):
             with self.subTest(result=result):
                 self.assertEqual(self.call(200, {"id": 1, "result": result, "error": None}), result)
+
+    def test_ambiguous_fields_and_nonfinite_numbers(self):
+        for reply in (b'{"id":2,"id":1,"result":0,"error":null}',
+                      b'{"id":1,"result":{"n":1,"n":2},"error":null}',
+                      b'{"id":1,"result":1,"result":2,"error":null}'):
+            with self.subTest(reply=reply), self.assertRaises(ValueError):
+                self.call(200, reply)
+        for token in (b"NaN", b"Infinity", b"-Infinity"):
+            with self.subTest(token=token), self.assertRaises(ValueError):
+                self.call(200, b'{"id":1,"result":' + token + b',"error":null}')
 
     def test_core_error_codes_reach_the_caller(self):
         for status, code in ((400, -32600), (404, -32601), (500, -28), (500, -5)):
