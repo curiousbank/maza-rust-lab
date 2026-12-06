@@ -6,7 +6,11 @@
 
 A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and includes its offline Rust inscription reader.
 
-To run the ZAP test network, build the [Rust CPU daemon on `experiment/zap-cpu`](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pqregtest.md#rust-node). Rust handles node startup, proof of work, difficulty, block rewards and the Merkle trees that commit each block to its transactions and witness data. MAZA Core handles transaction scripts, UTXO storage, RPC and Tor v3 networking. GitHub’s language chart describes the default branch, which contains the C++ reference node and the standalone Rust inscription reader. [View ZAP blocks](https://maza.cash/#zap-blocks).
+## Running ZAP
+
+The [ZAP CPU branch](https://github.com/curiousbank/maza-rust-lab/tree/experiment/zap-cpu) contains the implementation that runs the research network. Its [Rust source](https://github.com/curiousbank/maza-rust-lab/tree/experiment/zap-cpu/src/consensus) handles proof of work, difficulty, rewards, block and transaction Merkle proofs, Script decoding, transaction lock times, UTXO record encoding and wallet addresses. The node still uses MAZA Core C++ for Script execution, chain selection, database access, RPC and peer networking through Tor v3. [Build the node](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pqregtest.md#rust-node) · [View ZAP blocks](https://maza.cash/#zap-blocks).
+
+GitHub’s language chart counts the source on this default branch, which preserves the earlier Tor and records experiment.
 
 The ZAP wallet can register a Pinball Thing or Extra on the research chain. A Pinball inbox can decrypt its proposed transfer, and the asset reader can verify the owner's signature and confirmed transaction history. [Try encrypted asset registration and transfer](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pinball-assets.md#encrypted-registration-and-transfer).
 
