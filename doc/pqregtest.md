@@ -136,12 +136,15 @@ The two-node integration test accepts `--onion`, `--socks-port` and `--origin-p2
 
 ZAP builds require Rust. Run `maza-cli -zapcpu getcpuinfo` using your node’s data directory. The `cpu_rules_backend` field reports `rust`. The daemon keeps the `mazad` executable name for existing services. Cross-compilers must set `ZAP_RUST_TARGET` to the installed target triple matching the C/C++ toolchain.
 
-Rust runs the daemon entry point, the MinotaurX hash graph, proof-of-work target checks, the 24-block Dark Gravity Wave retarget and the MAZA subsidy schedule. Native MAZA Core code provides hash primitives, script verification, transaction storage, RPC and Tor transport. An existing ZAP data directory retains its blocks and keys. Upgrade one peer at a time and verify both agree on a block before upgrading the other.
+Rust runs the daemon entry point, the MinotaurX hash graph, proof-of-work target checks, the 24-block Dark Gravity Wave retarget and the MAZA subsidy schedule. For each block, Rust builds the Merkle root from the transaction IDs, and the witness root when applicable. It also constructs inclusion branches and recovers a root from a leaf and its branch. The tree keeps one completed subtree per height. A native callback runs the existing double SHA-256 on each pair of internal-order digests.
+
+Native MAZA Core code provides the hash primitives, transaction and block decoding, script verification, UTXO storage, RPC and Tor transport. An existing ZAP data directory retains its blocks and keys. Upgrade one peer at a time and verify both agree on a block before upgrading the other.
 
 Run the arithmetic and disposable native node checks from the repository root.
 
 ```sh
 python3 contrib/pqregtest/test_rust_rules.py
+python3 contrib/pqregtest/test_rust_merkle.py
 python3 contrib/pqregtest/test_cpu.py --daemon build-pq/src/mazad
 ```
 

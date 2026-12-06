@@ -1,6 +1,8 @@
 //! Consensus rules for the ZAP CPU chain. All hashes use Core's internal byte order.
 //! The native backend supplies the audited hash primitives and the active branch's history.
 
+mod merkle;
+
 use core::cmp::Ordering;
 use core::ffi::c_void;
 
