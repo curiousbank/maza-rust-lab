@@ -23,8 +23,14 @@ def tip(node):
     return result["height"], result["bestblock"], header["chainwork"], result["hash_serialized_2"]
 
 
-def submit(source, target, block):
-    require(target.rpc("submitblock", source.rpc("getblock", block, 0)) is None, "peer rejected block")
+def submit(source, target, block, side_branch=False):
+    raw = source.rpc("getblock", block, 0)
+    result = target.rpc("submitblock", raw)
+    if side_branch and result == "inconclusive":
+        # Equal-work branches are stored before their scripts are connected.
+        require(target.rpc("getblock", block, 0) == raw, "side branch was not stored")
+    else:
+        require(result is None, f"peer rejected block: {result}")
 
 
 def main():
@@ -66,8 +72,9 @@ def main():
             require(tip(cpp) == tip(rust), "chain state differs")
         losing = mine(cpp, 29, rewards[0])
         fork = [mine(rust, height, rewards[1]) for height in (29, 30)]
-        for block in fork:
-            submit(rust, cpp, block)
+        submit(rust, cpp, fork[0], side_branch=True)
+        submit(rust, cpp, fork[1])
+        require(cpp.rpc("getblockhash", 29) == fork[0], "first fork block was not activated")
         require(tip(cpp) == tip(rust) and tip(rust)[0] == 30, "reorg differs")
         require(cpp.rpc("getblockheader", losing)["confirmations"] == -1, "old branch still active")
         print(json.dumps({"hash_vectors": 256, "alternating_blocks": 28, "reorg_height": 30,

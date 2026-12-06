@@ -201,7 +201,8 @@ def main():
             path = node.data / marker
             path.write_bytes(b"fixture")
             refusal = subprocess.run(node.args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=6)
-            check(refusal.returncode != 0 and b"separate data directory" in refusal.stdout, "shared directory accepted")
+            check(refusal.returncode != 0 and b"Use a dedicated zapcpu directory without a maza.conf or wallet" in refusal.stdout,
+                  "missing dedicated-directory refusal")
             check(path.read_bytes() == b"fixture", "shared marker changed")
             path.unlink()
         node.start()
