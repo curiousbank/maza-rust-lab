@@ -221,13 +221,14 @@ endif
 
 dist_noinst_SCRIPTS = autogen.sh
 
-EXTRA_DIST = rust/Cargo.toml rust/src/main.rs rust/test_vectors.py contrib/pqregtest/demo.py contrib/pqregtest/wallet.py \
+EXTRA_DIST = build-aux/rust-libtool.sh rust/Cargo.toml rust/src/main.rs rust/test_vectors.py contrib/pqregtest/demo.py contrib/pqregtest/wallet.py \
   contrib/pqregtest/protocol.py contrib/pqregtest/sealed.py contrib/pqregtest/pinball_inbox.py contrib/pqregtest/rpc.py contrib/pqregtest/test_wallet.py \
   contrib/pqregtest/test_pinball_signal.py \
   contrib/pqregtest/asset_book.py contrib/pqregtest/asset_instruction.py contrib/pqregtest/handoff.py contrib/pqregtest/test_asset_instructions.py \
   contrib/pqregtest/cpu.py contrib/pqregtest/farm.py contrib/pqregtest/cpu-genesis.json \
   contrib/pqregtest/test_cpu.py contrib/pqregtest/test_network.py contrib/pqregtest/test_rust_rules.py contrib/pqregtest/test_rust_node.py \
-  contrib/pqregtest/test_rust_merkle.py \
+  contrib/pqregtest/test_rust_merkle.py contrib/pqregtest/test_partial_proofs.py \
+  contrib/pqregtest/test_installed_consensus.sh \
   contrib/pqregtest/test_rpc.py contrib/pqregtest/vectors.json $(DIST_SHARE) test/functional/test_runner.py test/functional $(DIST_CONTRIB) $(DIST_DOCS) $(WINDOWS_PACKAGING) $(OSX_PACKAGING) $(BIN_CHECKS)
 
 EXTRA_DIST += \

@@ -157,8 +157,8 @@ static bool AppInit(int argc, char* argv[], bool& needs_cleanup)
     return fRet;
 }
 
-// Service startup, compatibility argument handling and teardown are shared by
-// both entry points. Early exits (help or invalid options) start no workers.
+// The Rust daemon entry point calls these functions for native service startup
+// and shutdown. Early exits (help or invalid options) start no workers.
 extern "C" bool zap_core_start(int argc, char* argv[], bool* needs_cleanup) noexcept
 {
     SetupEnvironment();
@@ -174,17 +174,3 @@ extern "C" void zap_core_stop() noexcept
     Interrupt();
     Shutdown();
 }
-
-#ifndef ENABLE_ZAP_RUST
-int main(int argc, char* argv[])
-{
-    bool needs_cleanup = false;
-    const bool started = zap_core_start(argc, argv, &needs_cleanup);
-    if (needs_cleanup) {
-        if (started)
-            while (!zap_core_shutdown_requested()) zap_core_wait_tick();
-        zap_core_stop();
-    }
-    return started ? EXIT_SUCCESS : EXIT_FAILURE;
-}
-#endif

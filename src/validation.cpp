@@ -1147,10 +1147,8 @@ bool ReadBlockFromDisk(CBlock& block, const CBlockIndex* pindex, const Consensus
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
-#ifdef ENABLE_ZAP_RUST
     if (consensusParams.pqRegtest)
         return zap_subsidy(nHeight, consensusParams.nSubsidyHalvingInterval, COIN);
-#endif
 	CAmount nMinSubsidy = 1 * COIN;
 	CAmount nSubsidy = 5000 * COIN;
 		int halvings;

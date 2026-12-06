@@ -16,7 +16,7 @@ static_assert(sizeof(uint256) == 32 && alignof(uint256) == 1 &&
               "uint256 must have the layout of a 32-byte digest");
 
 extern "C" {
-static void HashMerklePair(const uint8_t* left, const uint8_t* right, uint8_t* out)
+void ZapHashMerklePair(const uint8_t* left, const uint8_t* right, uint8_t* out)
 {
     CHash256().Write(left, 32).Write(right, 32).Finalize(out);
 }
@@ -25,7 +25,7 @@ static void HashMerklePair(const uint8_t* left, const uint8_t* right, uint8_t* o
 uint256 ComputeMerkleRoot(const std::vector<uint256>& leaves, bool* mutated)
 {
     uint256 root;
-    const bool has_duplicate = zap_merkle_root(leaves.data(), leaves.size(), HashMerklePair, &root);
+    const bool has_duplicate = zap_merkle_root(leaves.data(), leaves.size(), ZapHashMerklePair, &root);
     if (mutated) *mutated = has_duplicate;
     return root;
 }
@@ -33,14 +33,14 @@ uint256 ComputeMerkleRoot(const std::vector<uint256>& leaves, bool* mutated)
 std::vector<uint256> ComputeMerkleBranch(const std::vector<uint256>& leaves, uint32_t position)
 {
     std::array<uint256, std::numeric_limits<size_t>::digits> siblings;
-    const size_t length = zap_merkle_branch(leaves.data(), leaves.size(), position, HashMerklePair, siblings.data());
+    const size_t length = zap_merkle_branch(leaves.data(), leaves.size(), position, ZapHashMerklePair, siblings.data());
     return std::vector<uint256>(siblings.begin(), siblings.begin() + length);
 }
 
 uint256 ComputeMerkleRootFromBranch(const uint256& leaf, const std::vector<uint256>& siblings, uint32_t position)
 {
     uint256 root;
-    zap_merkle_from_branch(&leaf, siblings.data(), siblings.size(), position, HashMerklePair, &root);
+    zap_merkle_from_branch(&leaf, siblings.data(), siblings.size(), position, ZapHashMerklePair, &root);
     return root;
 }
 

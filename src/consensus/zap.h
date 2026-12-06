@@ -5,7 +5,6 @@
 #include <config/bitcoin-config.h>
 #endif
 
-#ifdef ENABLE_ZAP_RUST
 #include <cstddef>
 #include <cstdint>
 
@@ -14,6 +13,35 @@ class uint256;
 // Hash buffers have Core's internal, little-endian order. The 24 difficulty
 // samples run newest first. Arrays passed into Rust remain valid for the call.
 extern "C" {
+size_t zap_base58_encode(const uint8_t* data, size_t length, uint8_t* out, size_t capacity);
+bool zap_base58_decode(const uint8_t* text, size_t length, uint8_t* out, size_t* written);
+bool zap_bech32_encode(const uint8_t* hrp, size_t prefix_len, const uint8_t* values, size_t length, bool bip350, uint8_t* tail);
+bool zap_bech32_decode(const uint8_t* text, size_t length, bool bip350, uint8_t* hrp90, uint8_t* values90,
+                       size_t* prefix_len, size_t* value_len);
+
+using ZapInputSequence = uint32_t (*)(const void*, size_t);
+using ZapMedianTime = int64_t (*)(const void*, int32_t);
+bool zap_tx_final(uint32_t lock, int32_t height, int64_t time, const void* tx, size_t count, ZapInputSequence seq);
+void zap_tx_sequence_limits(int32_t version, bool enforce, const void* tx, int32_t* heights, size_t count,
+                            ZapInputSequence seq, const void* block, ZapMedianTime median, int32_t* min_height, int64_t* min_time);
+bool zap_tx_sequence_final(int32_t height, int64_t median, int32_t min_height, int64_t min_time);
+
+uint64_t zap_compress_amount(uint64_t amount);
+uint64_t zap_decompress_amount(uint64_t encoded);
+size_t zap_special_script_size(uint32_t tag);
+using ZapValidatePubkey = bool (*)(const uint8_t*);
+using ZapExpandPubkey = bool (*)(const uint8_t*, uint8_t*);
+size_t zap_compress_script(const uint8_t* script, size_t length, ZapValidatePubkey valid, uint8_t* out33);
+size_t zap_decompress_script(uint32_t tag, const uint8_t* payload, size_t length, ZapExpandPubkey expand, uint8_t* out67);
+
+bool zap_script_next(const uint8_t* script, size_t length, size_t* consumed, size_t* data_len, uint8_t* opcode);
+uint32_t zap_script_sigops(const uint8_t* script, size_t length, bool accurate, uint32_t multisig_limit);
+uint32_t zap_redeem_sigops(const uint8_t* script, size_t length, uint32_t multisig_limit);
+bool zap_script_push_only(const uint8_t* script, size_t length);
+bool zap_script_valid_ops(const uint8_t* script, size_t length, uint8_t max_opcode, size_t max_element);
+bool zap_script_p2sh(const uint8_t* script, size_t length);
+int32_t zap_script_witness_version(const uint8_t* script, size_t length);
+
 bool zap_valid_work(const uint8_t hash[32], uint32_t bits, const uint8_t limit[32]);
 uint32_t zap_retarget(const uint32_t bits[24], int64_t elapsed, uint32_t spacing, const uint8_t limit[32]);
 int64_t zap_subsidy(int32_t height, int32_t interval, int64_t coin);
@@ -21,10 +49,15 @@ using ZapHashRound = bool (*)(void*, uint32_t, uint8_t*);
 bool zap_minotaurx(const uint8_t initial[64], uint8_t output[32], void* context, ZapHashRound round);
 
 using ZapMerklePair = void (*)(const uint8_t*, const uint8_t*, uint8_t*);
+void ZapHashMerklePair(const uint8_t* left, const uint8_t* right, uint8_t* out);
+size_t zap_partial_build(const uint256* leaves, const uint8_t* mask, size_t count, ZapMerklePair pair,
+                         uint8_t* flags, uint256* hashes, size_t* hash_count);
+bool zap_partial_extract(uint32_t count, const uint256* hashes, size_t hash_count, const uint8_t* flags,
+                         size_t flag_bytes, ZapMerklePair pair, uint256* root, uint256* matches,
+                         uint32_t* indices, size_t* found);
 bool zap_merkle_root(const uint256* leaves, size_t count, ZapMerklePair pair, uint256* root);
 // The caller supplies one writable sibling slot per bit in size_t.
 size_t zap_merkle_branch(const uint256* leaves, size_t count, uint32_t index, ZapMerklePair pair, uint256* siblings);
 void zap_merkle_from_branch(const uint256* leaf, const uint256* siblings, size_t count, uint32_t index, ZapMerklePair pair, uint256* root);
 }
-#endif
 #endif

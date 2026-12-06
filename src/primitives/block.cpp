@@ -45,7 +45,6 @@ uint256 CBlockHeader::MinotaurHashString(std::string data) {
 }
 
 // Maza: MinotaurX+Hive1.2: Get pow hash based on block type and UASF activation
-#ifdef ENABLE_ZAP_RUST
 // Keep the hash implementations and their thread-local workspace on the native
 // side. The Rust graph receives no C++ exception, including on allocation failure.
 static bool ZapHashPrimitive(void* context, uint32_t algorithm, uint8_t* digest) noexcept
@@ -60,14 +59,12 @@ static bool ZapHashPrimitive(void* context, uint32_t algorithm, uint8_t* digest)
         return false;
     }
 }
-#endif
 
 uint256 CBlockHeader::GetPoWHash() const
 {
     if (Params().GetConsensus().pqRegtest) {
         CDataStream header(SER_NETWORK, PROTOCOL_VERSION);
         header << *this;
-#ifdef ENABLE_ZAP_RUST
         TortureGarden context;
         uint512 initial;
         sph_sha512_init(&context.context_sha2);
@@ -77,9 +74,6 @@ uint256 CBlockHeader::GetPoWHash() const
         if (!zap_minotaurx(initial.begin(), result.begin(), &context, ZapHashPrimitive))
             throw std::runtime_error("ZAP MinotaurX hash primitive unavailable");
         return result;
-#else
-        return Minotaur(header.begin(), header.end(), true);
-#endif
     }
 
         if (nTime <= Params().GetConsensus().powForkTime)                                 // Check for MinotaurX activation (Note: This is a safe check, so long as we are only considering blocks since LCC forked from LTC)

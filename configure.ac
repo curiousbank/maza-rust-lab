@@ -51,6 +51,7 @@ else
   CXXFLAGS_overridden=no
 fi
 AC_PROG_CXX
+AC_PROG_CC
 
 AC_ARG_ENABLE([zap-rust],
     [AS_HELP_STRING([--enable-zap-rust], [build the required Rust ZAP CPU backend (default)])],
@@ -61,18 +62,22 @@ AC_PATH_PROG([RUSTC], [rustc])
 AS_IF([test -z "$RUSTC"], [AC_MSG_ERROR([ZAP CPU requires a Rust compiler])])
 AS_IF([test "x$cross_compiling" = xyes && test -z "$ZAP_RUST_TARGET"],
     [AC_MSG_ERROR([set ZAP_RUST_TARGET when cross-compiling the Rust backend])])
-AC_MSG_CHECKING([native libraries for the Rust target])
-echo 'pub fn link_probe() {}' > conftest.rs
-AS_IF([! LC_ALL=C "$RUSTC" --crate-name zap_link_probe --crate-type staticlib \
-       ${ZAP_RUST_TARGET:+--target "$ZAP_RUST_TARGET"} --print=native-static-libs \
-       -C panic=abort conftest.rs -o conftest.a 2>conftest.rust-libs],
-      [cat conftest.rust-libs >&AS_MESSAGE_LOG_FD
-       AC_MSG_ERROR([cannot compile a Rust static library for this target])])
-zap_native_libs=`sed -n 's/^note: native-static-libs: //p' conftest.rust-libs`
-AC_MSG_RESULT([$zap_native_libs])
-LIBS="$LIBS $zap_native_libs"
-rm -f conftest.rs conftest.a conftest.rust-libs
-AC_DEFINE([ENABLE_ZAP_RUST], [1], [Use the Rust consensus rules on ZAP CPU])
+AC_MSG_CHECKING([whether Rust objects link with the native toolchain])
+echo '#!@<:@no_std@:>@
+#@<:@no_mangle@:>@
+pub extern "C" fn zap_link_probe() -> u32 { 7 }' > zap-link-probe.rs
+AS_IF([! "$RUSTC" --edition=2021 --crate-name zap_link_probe --crate-type lib --emit=obj \
+       ${ZAP_RUST_TARGET:+--target "$ZAP_RUST_TARGET"} -C panic=abort -C relocation-model=pic \
+       zap-link-probe.rs -o zap-link-probe.$ac_objext],
+      [AC_MSG_ERROR([cannot compile a Rust object for this target])])
+zap_save_LIBS=$LIBS
+LIBS="zap-link-probe.$ac_objext $LIBS"
+AC_LANG_PUSH([C])
+AC_LINK_IFELSE([AC_LANG_PROGRAM([[extern unsigned int zap_link_probe(void);]], [[return zap_link_probe() != 7;]])],
+               [AC_MSG_RESULT([yes])], [AC_MSG_ERROR([Rust and C targets cannot link together])])
+AC_LANG_POP([C])
+LIBS=$zap_save_LIBS
+rm -f zap-link-probe.rs zap-link-probe.$ac_objext
 
 dnl By default, libtool for mingw refuses to link static libs into a dll for
 dnl fear of mixing pic/non-pic objects, and import/export complications. Since

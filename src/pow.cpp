@@ -144,7 +144,6 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
     if (!pindexLast || pindexLast->nHeight < nPastBlocks) 
         return bnPowLimit.GetCompact();
 
-#ifdef ENABLE_ZAP_RUST
     if (params.pqRegtest) {
         uint32_t bits[24];
         const CBlockIndex* cursor = pindexLast;
@@ -155,7 +154,6 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
         return zap_retarget(bits, pindexLast->GetBlockTime() - cursor->GetBlockTime(),
                             params.nPowTargetSpacing, params.powLimitSHA.begin());
     }
-#endif
     const CBlockIndex *pindex = pindexLast;
     arith_uint256 bnPastTargetAvg;
 
@@ -294,10 +292,8 @@ unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nF
 
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params& params)
 {
-#ifdef ENABLE_ZAP_RUST
     if (params.pqRegtest)
         return zap_valid_work(hash.begin(), nBits, params.powLimitSHA.begin());
-#endif
     bool fNegative;
     bool fOverflow;
     arith_uint256 bnTarget;
