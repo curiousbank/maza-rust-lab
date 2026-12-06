@@ -1,5 +1,9 @@
 # MAZAPB research test network
 
+**Live explorer** · [maza.cash](https://maza.cash/) · [ZAQ blocks](https://maza.cash/#zaq-blocks) · [ZAP blocks](https://maza.cash/#zap-blocks)
+
+This branch preserves the earlier test network. The explorer shows the current CPU networks.
+
 This branch runs an independent MAZA-derived ledger using disposable test coins. Start it with `-mazapb` and a dedicated data directory. Its genesis is `0474bacd8387022360a12c63e20f94ebeb36319ca435728f9d6e9fad7e9226b5`. Wallet addresses begin with `mazapb1`. The default loopback RPC port is 30443, and the optional Tor v3 P2P port is 30444. Supply has no peg or redemption against MAZA. Blocks are generated on demand and the test proof of work offers no economic finality.
 
 A public development fork by Whalebone and **#HAPPYTIMEDEPT**. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and provides a first Rust component.
