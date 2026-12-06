@@ -4,9 +4,9 @@
 
 <a href="https://maza.cash/"><img src="doc/images/quantum-pinball.webp" width="128" height="128" alt="Quantum Pinball"></a>
 
-A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and provides a first Rust component.
+A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and includes its offline Rust inscription reader.
 
-Follow the [ZAP CPU experiment](https://github.com/curiousbank/maza-rust-lab/tree/experiment/zap-cpu) and ZAQ at [maza.cash](https://maza.cash/).
+To run the live ZAP test network, build the [Rust CPU daemon on `experiment/zap-cpu`](https://github.com/curiousbank/maza-rust-lab/blob/experiment/zap-cpu/doc/pqregtest.md#rust-node). Rust handles node startup, proof of work, difficulty and block rewards. MAZA Core handles transaction scripts, storage and Tor v3 networking. [View ZAP blocks](https://maza.cash/#zap-blocks).
 
 The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. One payment can carry a public message, a file, or a message encrypted to a Pinball inbox. Each holds up to 4 KiB of original content. The transaction ID locates it after confirmation. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.
 
@@ -26,7 +26,7 @@ Choose when creating a key. Its address commits to the required profile. Each ne
 
 [Build the node and run the wallet](doc/pqregtest.md#build-and-run) · [Send and read an inscription](doc/pqregtest.md#messages-and-inscriptions) · [Seal and look up an inbox message](doc/pqregtest.md#pinball-inbox) · [Connect two nodes over Tor](doc/pqregtest.md#tor-v3-peering)
 
-The C++ node verifies with the vendored, portable mldsa-native library. The Python wallet signs through OpenSSL 3.5 or later. The Rust tool reads a public record or exports a sealed envelope from an output script entirely offline. The node and validator are C++, and signing stays in the Python/OpenSSL wallet. [Build and test the Rust reader](doc/pqregtest.md#rust-record-reader). The node remains derived from [MAZA Core 0.16.4](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430). [Protocol and Rust porting notes](doc/pqregtest.md#consensus-and-portability) · [Public test vectors](contrib/pqregtest/vectors.json)
+The C++ node verifies with the vendored, portable mldsa-native library. The Python wallet signs through OpenSSL 3.5 or later. The Rust tool reads a public record or exports a sealed envelope from an output script entirely offline. On the reference code in this default branch the validator is C++. The live ZAP CPU branch uses the Rust daemon linked above. [Build and test the Rust reader](doc/pqregtest.md#rust-record-reader). The node remains derived from [MAZA Core 0.16.4](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430). [Protocol and Rust porting notes](doc/pqregtest.md#consensus-and-portability) · [Public test vectors](contrib/pqregtest/vectors.json)
 
 ## Upstream project notes
 
