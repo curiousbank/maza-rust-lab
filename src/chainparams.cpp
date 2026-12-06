@@ -6,6 +6,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chainparams.h>
+#include <researchnetwork.h>
 #include <consensus/merkle.h>
 
 #include <tinyformat.h>
@@ -434,32 +435,33 @@ public:
             consensus.vDeployments[which].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
         }
         consensus.powForkTime = UINT32_MAX;
-        consensus.nPowDGWHeight = INT_MAX;
-        consensus.fPowNoRetargeting = true;
-        consensus.fPowAllowMinDifficultyBlocks = true;
-        consensus.powLimitSHA = uint256S("7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+        consensus.nPowDGWHeight = 1; // Single-algorithm Dark Gravity Wave after warmup.
+        consensus.fPowNoRetargeting = false;
+        consensus.fPowAllowMinDifficultyBlocks = false; // MAZA mainnet subsidy schedule.
+        consensus.powLimitSHA = uint256S("03ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
         for (auto& limit : consensus.powTypeLimits) limit = consensus.powLimitSHA;
         consensus.powLimit = consensus.powLimitSHA;
         consensus.startingDifficulty = consensus.powLimitSHA;
-        genesis = CreateGenesisBlock(1740000000, 1, 0x207fffff, 1, 5000 * COIN);
+        genesis = CreateGenesisBlock("ZAPCPU CPU research genesis | Pinball Protocols | 2026-12-05", CScript() << OP_RETURN,
+                                     1796515309, 2, 0x2003ffff, 1, 0);
         consensus.hashGenesisBlock = genesis.GetHash();
-        assert(consensus.hashGenesisBlock == uint256S("6e5c0cd5e370314129f612184fb999b4a2a41e3e6f1c5e5aa3b9a404570cb099"));
+        assert(consensus.hashGenesisBlock == uint256S(MAZA_RESEARCH_GENESIS));
         checkpointData.mapCheckpoints = {{0, consensus.hashGenesisBlock}};
         chainTxData = {0, 0, 0};
-        pchMessageStart[0] = 0xc5; pchMessageStart[1] = 0x4d;
-        pchMessageStart[2] = 0x51; pchMessageStart[3] = 0x72;
-        nDefaultPort = 28444;
+        pchMessageStart[0] = 0xd3; pchMessageStart[1] = 0x50;
+        pchMessageStart[2] = 0x42; pchMessageStart[3] = 0x31;
+        nDefaultPort = 31444;
         vSeeds.clear();
         vFixedSeeds.clear();
         fMineBlocksOnDemand = true;
         fRequireStandard = false;
         fDefaultConsistencyChecks = true;
-        bech32_hrp = "pqmaza";
-        base58Prefixes[PUBKEY_ADDRESS] = {111};
-        base58Prefixes[SCRIPT_ADDRESS] = {196};
-        base58Prefixes[SECRET_KEY] = {239};
-        base58Prefixes[EXT_PUBLIC_KEY] = {0x04,0x35,0x87,0xcf};
-        base58Prefixes[EXT_SECRET_KEY] = {0x04,0x35,0x83,0x94};
+        bech32_hrp = "zapcpu";
+        base58Prefixes[PUBKEY_ADDRESS] = {81};
+        base58Prefixes[SCRIPT_ADDRESS] = {131};
+        base58Prefixes[SECRET_KEY] = {211};
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x05,0x72,0x42,0x01};
+        base58Prefixes[EXT_SECRET_KEY] = {0x05,0x72,0x42,0x02};
     }
 };
 
@@ -485,6 +487,8 @@ std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain)
 
 void SelectParams(const std::string& network)
 {
+    if (network != CBaseChainParams::PQREGTEST)
+        throw std::runtime_error("Only the dedicated research network is supported");
     SelectBaseParams(network);
     globalChainParams = CreateChainParams(network);
 }

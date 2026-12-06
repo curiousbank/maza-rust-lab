@@ -8,8 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test/functional/test_framework"))
 from segwit_addr import CHARSET, bech32_polymod, bech32_hrp_expand, convertbits
 
-GENESIS = "6e5c0cd5e370314129f612184fb999b4a2a41e3e6f1c5e5aa3b9a404570cb099"
-CONTEXT = "MAZA/pqregtest/v1/" + GENESIS
+GENESIS = "0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8"
+CONTEXT = "MAZA/zapcpu/v1/" + GENESIS
 COIN = 100_000_000
 u32 = struct.Struct("<I").pack
 u64 = struct.Struct("<Q").pack
@@ -71,7 +71,7 @@ def spki_prefix(level):
 
 
 def signature_context(level):
-    return CONTEXT if level == 65 else f"MAZA/pqregtest/v2/{level}/{GENESIS}"
+    return CONTEXT if level == 65 else f"MAZA/zapcpu/v2/{level}/{GENESIS}"
 
 
 def receiving_program(level, public_key):
@@ -82,16 +82,16 @@ def receiving_program(level, public_key):
 
 def address(program):
     data = [2] + convertbits(program, 8, 5)
-    checksum = bech32_polymod(bech32_hrp_expand("pqmaza") + data + [0]*6) ^ BECH32M
-    return "pqmaza1" + "".join(CHARSET[x] for x in data + [(checksum >> shift) & 31 for shift in range(25, -1, -5)])
+    checksum = bech32_polymod(bech32_hrp_expand("zapcpu") + data + [0]*6) ^ BECH32M
+    return "zapcpu1" + "".join(CHARSET[x] for x in data + [(checksum >> shift) & 31 for shift in range(25, -1, -5)])
 
 
 def destination(addr):
     if len(addr) > 90 or (addr != addr.lower() and addr != addr.upper()):
         raise ValueError("Invalid research address")
     prefix, sep, data = addr.lower().rpartition("1")
-    if not sep or prefix != "pqmaza" or len(data) < 7 or any(c not in CHARSET for c in data):
-        raise ValueError("Expected a pqmaza research address")
+    if not sep or prefix != "zapcpu" or len(data) < 7 or any(c not in CHARSET for c in data):
+        raise ValueError("Expected a zapcpu research address")
     words = [CHARSET.index(c) for c in data]
     if words[0] != 2 or bech32_polymod(bech32_hrp_expand(prefix) + words) != BECH32M:
         raise ValueError("Invalid research address checksum or witness version")
@@ -107,6 +107,10 @@ AGE_HEADER = b"age-encryption.org/v1\n-> mlkem768x25519 "
 
 
 def record_script(kind, content, media=b""):
+    if kind == "pinball-signal":
+        if len(content) != 32:
+            raise ValueError("PBS1 requires a 32-byte SHA-256 envelope digest")
+        return b"\x6a\x24PBS1" + content
     if kind == "sealed":
         # Encryption and authentication are handled by age. This is a format check.
         if not content.startswith(AGE_HEADER) or len(content) > MAX_ENVELOPE - 5:
@@ -142,7 +146,13 @@ def read_record(script):
     if not script.startswith(b"\x6a") or len(script) < 2:
         return None
     offset = {0x4c: 3, 0x4d: 4}.get(script[1], 2)
-    if script[offset:offset + 4] not in (RECORD_MAGIC, b"PBQ\x02"):
+    magic = script[offset:offset + 4]
+    if magic == b"PBS1":
+        digest = script[offset + 4:]
+        if record_script("pinball-signal", digest) != script:
+            raise ValueError("Noncanonical PBS1 commitment")
+        return "pinball-signal", b"", digest
+    if magic not in (RECORD_MAGIC, b"PBQ\x02"):
         return None
     if len(script) > MAX_ENVELOPE + 4:
         raise ValueError("Record exceeds the envelope limit")

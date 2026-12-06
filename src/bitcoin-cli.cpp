@@ -8,6 +8,7 @@
 #endif
 
 #include <chainparamsbase.h>
+#include <researchnetwork.h>
 #include <clientversion.h>
 #include <fs.h>
 #include <rpc/client.h>
@@ -30,24 +31,18 @@ static const int CONTINUE_EXECUTION=-1;
 
 std::string HelpMessageCli()
 {
-    const auto defaultBaseParams = CreateBaseChainParams(CBaseChainParams::MAIN);
-    const auto testnetBaseParams = CreateBaseChainParams(CBaseChainParams::TESTNET);
+    const auto researchParams = CreateBaseChainParams(CBaseChainParams::PQREGTEST);
     std::string strUsage;
     strUsage += HelpMessageGroup(_("Options:"));
     strUsage += HelpMessageOpt("-?", _("This help message"));
-    strUsage += HelpMessageOpt("-conf=<file>", strprintf(_("Specify configuration file (default: %s)"), BITCOIN_CONF_FILENAME));
     strUsage += HelpMessageOpt("-datadir=<dir>", _("Specify data directory"));
     strUsage += HelpMessageOpt("-getinfo", _("Get general information from the remote server. Note that unlike server-side RPC calls, the results of -getinfo is the result of multiple non-atomic requests. Some entries in the result may represent results from different states (e.g. wallet balance may be as of a different block from the chain state reported)"));
     AppendParamsHelpMessages(strUsage);
     strUsage += HelpMessageOpt("-named", strprintf(_("Pass named instead of positional arguments (default: %s)"), DEFAULT_NAMED));
-    strUsage += HelpMessageOpt("-rpcconnect=<ip>", strprintf(_("Send commands to node running on <ip> (default: %s)"), DEFAULT_RPCCONNECT));
-    strUsage += HelpMessageOpt("-rpcport=<port>", strprintf(_("Connect to JSON-RPC on <port> (default: %u or testnet: %u)"), defaultBaseParams->RPCPort(), testnetBaseParams->RPCPort()));
+    strUsage += HelpMessageOpt("-rpcport=<port>", strprintf(_("Connect to research RPC on loopback (default: %u)"), researchParams->RPCPort()));
     strUsage += HelpMessageOpt("-rpcwait", _("Wait for RPC server to start"));
-    strUsage += HelpMessageOpt("-rpcuser=<user>", _("Username for JSON-RPC connections"));
-    strUsage += HelpMessageOpt("-rpcpassword=<pw>", _("Password for JSON-RPC connections"));
     strUsage += HelpMessageOpt("-rpcclienttimeout=<n>", strprintf(_("Timeout in seconds during HTTP requests, or 0 for no timeout. (default: %d)"), DEFAULT_HTTP_CLIENT_TIMEOUT));
-    strUsage += HelpMessageOpt("-stdinrpcpass", strprintf(_("Read RPC password from standard input as a single line.  When combined with -stdin, the first line from standard input is used for the RPC password.")));
-    strUsage += HelpMessageOpt("-stdin", _("Read extra arguments from standard input, one per line until EOF/Ctrl-D (recommended for sensitive information such as passphrases).  When combined with -stdinrpcpass, the first line from standard input is used for the RPC password."));
+    strUsage += HelpMessageOpt("-stdin", _("Read extra arguments from standard input, one per line until EOF/Ctrl-D (recommended for sensitive information such as passphrases)."));
     strUsage += HelpMessageOpt("-rpcwallet=<walletname>", _("Send RPC for non-default wallet on RPC server (argument is wallet filename in mazad directory, required if mazad/-Qt runs with multiple wallets)"));
 
     return strUsage;
@@ -312,17 +307,8 @@ static UniValue CallRPC(BaseRequestHandler *rh, const std::string& strMethod, co
 
     // Get credentials
     std::string strRPCUserColonPass;
-    if (gArgs.GetArg("-rpcpassword", "") == "") {
-        // Try fall back to cookie-based authentication if no password is provided
-        if (!GetAuthCookie(&strRPCUserColonPass)) {
-            throw std::runtime_error(strprintf(
-                _("Could not locate RPC credentials. No authentication cookie could be found, and RPC password is not set.  See -rpcpassword and -stdinrpcpass.  Configuration file: (%s)"),
-                    GetConfigFile(gArgs.GetArg("-conf", BITCOIN_CONF_FILENAME)).string().c_str()));
-
-        }
-    } else {
-        strRPCUserColonPass = gArgs.GetArg("-rpcuser", "") + ":" + gArgs.GetArg("-rpcpassword", "");
-    }
+    if (!GetAuthCookie(&strRPCUserColonPass))
+        throw CConnectionFailed("Research RPC cookie unavailable in the selected data directory");
 
     struct evkeyvalq* output_headers = evhttp_request_get_output_headers(req.get());
     assert(output_headers);
@@ -387,12 +373,9 @@ int CommandLineRPC(int argc, char *argv[])
             argc--;
             argv++;
         }
-        std::string rpcPass;
-        if (gArgs.GetBoolArg("-stdinrpcpass", false)) {
-            if (!std::getline(std::cin, rpcPass)) {
-                throw std::runtime_error("-stdinrpcpass specified but failed to read from standard input");
-            }
-            gArgs.ForceSetArg("-rpcpassword", rpcPass);
+        for (const auto* option : {"-rpcconnect", "-rpcuser", "-rpcpassword", "-rpccookiefile", "-stdinrpcpass"}) {
+            if (gArgs.IsArgSet(option))
+                throw std::runtime_error("Research RPC requires the dedicated data directory cookie on loopback");
         }
         std::vector<std::string> args = std::vector<std::string>(&argv[1], &argv[argc]);
         if (gArgs.GetBoolArg("-stdin", false)) {
@@ -420,6 +403,15 @@ int CommandLineRPC(int argc, char *argv[])
         const bool fWait = gArgs.GetBoolArg("-rpcwait", false);
         do {
             try {
+                DefaultRequestHandler identify;
+                const std::string zero = gArgs.GetBoolArg("-named", false) ? "height=0" : "0";
+                const UniValue probe = CallRPC(&identify, "getblockhash", {zero});
+                const UniValue& probeError = find_value(probe, "error");
+                if (probeError.isObject() && fWait && probeError["code"].get_int() == RPC_IN_WARMUP)
+                    throw CConnectionFailed("server in warmup");
+                const UniValue& genesis = find_value(probe, "result");
+                if (!probeError.isNull() || !genesis.isStr() || genesis.get_str() != MAZA_RESEARCH_GENESIS)
+                    throw std::runtime_error("Wrong research network genesis");
                 const UniValue reply = CallRPC(rh.get(), method, args);
 
                 // Parse reply

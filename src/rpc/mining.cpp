@@ -3,10 +3,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/zap.h>
 #include <base58.h>
 #include <amount.h>
 #include <chain.h>
 #include <chainparams.h>
+#include <researchcoinbase.h>
 #include <consensus/consensus.h>
 #include <consensus/params.h>
 #include <consensus/validation.h>
@@ -20,6 +22,7 @@
 #include <rpc/blockchain.h>
 #include <rpc/mining.h>
 #include <rpc/server.h>
+#include <streams.h>
 #include <txmempool.h>
 #include <util.h>
 #include <utilstrencodings.h>
@@ -55,62 +58,19 @@ UniValue GetNetworkHashPS(int lookup, int height, POW_TYPE powType) {
     if (pb == nullptr || !pb->nHeight)
         return 0;
 
-    // If lookup is -1, then use blocks since last difficulty change.
-    if (lookup <= 0)
-        lookup = IsMinotaurXEnabled(pb, Params().GetConsensus()) ? 1 : pb->nHeight % Params().GetConsensus().DifficultyAdjustmentInterval() + 1;   // Maza: Hive 1.1: Taking the opportunity to provide a more sensible default.
-
-    // If lookup is larger than chain, then set it to chain length.
-    if (lookup > pb->nHeight)
-        lookup = pb->nHeight;
-
-    // Maza: MinotaurX+Hive1.2: Skip incorrect powType
-    while(IsMinotaurXEnabled(pb, Params().GetConsensus()) && pb->GetBlockHeader().GetPoWType() != powType) {
-        assert (pb->pprev);
+    if (powType != POW_TYPE_MINOTAURX)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "CPU network requires minotaurx");
+    if (lookup <= 0) lookup = 24;
+    lookup = std::min(lookup, pb->nHeight);
+    const auto work = pb->nChainWork;
+    int64_t earliest = pb->GetBlockTime(), latest = earliest;
+    for (int i = 0; i < lookup; ++i) {
         pb = pb->pprev;
+        earliest = std::min(earliest, pb->GetBlockTime());
+        latest = std::max(latest, pb->GetBlockTime());
     }
-    // We have either stepped back to before minotaurx fork, or the requested powType block
-    // If we have stepped back to (or started looking up from) pre minotaur, but requested minotaurx pow type, then there are no hashes
-    if (!IsMinotaurXEnabled(pb, Params().GetConsensus()) && powType == POW_TYPE_MINOTAURX) {
-        return 0;
-    }
-    // We are either post-fork and with correct powType, or pre-fork and with correct powType!
-
-    int64_t minTime = pb->GetBlockTime();
-    int64_t maxTime = minTime;
-	
-	arith_uint256 workDiff = GetNumHashes(*pb, powType);    // Maza: MinotaurX+Hive1.2: add powType param
-	
-    for (int i = 0; i < lookup; i++) {
-        pb = pb->pprev;
-
-        // Maza: MinotaurX+Hive1.2: Skip incorrect powType
-
-        // TODO: Strictly speaking we may also went to step over hive blocks in here!
-        // However, it is not a major problem as GetNumHashes is Hive aware, and since
-        // hive blocks almost immediately follow pow blocks, the contribution to timing
-        // inaccuracies are most likely fairly insignificant.
-
-        while(IsMinotaurXEnabled(pb, Params().GetConsensus()) && pb->GetBlockHeader().GetPoWType() != powType) {
-            assert (pb->pprev);
-            pb = pb->pprev;
-        }
-        if(!IsMinotaurXEnabled(pb, Params().GetConsensus()) && powType == POW_TYPE_MINOTAURX) {
-            break;
-        }
-
-        int64_t time = pb->GetBlockTime();
-        minTime = std::min(time, minTime);
-        maxTime = std::max(time, maxTime);
-        workDiff += GetNumHashes(*pb, powType);              // Maza: MinotaurX+Hive1.2: add powType param
-    }
-
-    // In case there's a situation where minTime == maxTime, we don't want a divide by zero exception.
-    if (minTime == maxTime)
-        return 0;
-
-    int64_t timeDiff = maxTime - minTime;
-
-	return workDiff.getdouble() / timeDiff;
+    if (earliest == latest) return 0;
+    return (work - pb->nChainWork).getdouble() / (latest - earliest);
 }
 
 // Maza: Hive: Mining optimisations: Set hive mining params
@@ -174,7 +134,7 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. nblocks     (numeric, optional, default=120) The number of blocks, or -1 for blocks since last difficulty change.\n"
             "2. height      (numeric, optional, default=-1) To estimate at the time of the given height.\n"
-            "3. powalgo     (string, optional) This can be set to \"sha256d\" or \"minotaurx\". If omitted, wallet's default is assumed (-powalgo conf option)\n" // Maza: MinotaurX+Hive1.2
+            "3. powalgo     (string, optional) Use \"minotaurx\" (the default on this CPU network)\n" // Maza: MinotaurX+Hive1.2
             "\nResult:\n"
             "x             (numeric) Hashes per second estimated\n"
             "\nExamples:\n"
@@ -196,7 +156,7 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
             break;
         }
     }
-    if (!algoFound)
+    if (!algoFound || powType != POW_TYPE_MINOTAURX)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid pow algorithm requested");
 
     LOCK(cs_main);
@@ -296,8 +256,8 @@ UniValue getmininginfo(const JSONRPCRequest& request)
             "  \"blocks\": nnn,             (numeric) The current block\n"
             "  \"currentblockweight\": nnn, (numeric) The last block weight\n"
             "  \"currentblocktx\": nnn,     (numeric) The last block transaction\n"
-            "  \"difficulty\": xxx.xxxxx    (numeric) The current difficulty for sha256d\n"
-            "  \"minotaurxdifficulty\": x.x (numeric) the current difficulty for minotaurx once activated\n"  // Maza: MinotaurX+Hive1.2
+            "  \"difficulty\": xxx.xxxxx    (numeric) The current MinotaurX difficulty\n"
+            "  \"minotaurxdifficulty\": x.x (numeric) the current MinotaurX difficulty\n"  // Maza: MinotaurX+Hive1.2
             "  \"networkhashps\": nnn,      (numeric) The network hashes per second\n"
             "  \"pooledtx\": n              (numeric) The size of the mempool\n"
             "  \"chain\": \"xxxx\",           (string) current network name as defined in BIP70 (main, test, regtest)\n"
@@ -317,8 +277,8 @@ UniValue getmininginfo(const JSONRPCRequest& request)
     obj.push_back(Pair("currentblockweight", (uint64_t)nLastBlockWeight));
     obj.push_back(Pair("currentblocktx",   (uint64_t)nLastBlockTx));
     obj.push_back(Pair("difficulty",       (double)GetDifficulty()));
-    if (IsMinotaurXEnabled(chainActive.Tip(), Params().GetConsensus()))
-        obj.push_back(Pair("minotaurxdifficulty", GetDifficulty(nullptr, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
+    obj.pushKV("powalgo", "minotaurx");
+    obj.push_back(Pair("minotaurxdifficulty", GetDifficulty(nullptr, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
     obj.push_back(Pair("networkhashps",    getnetworkhashps(request)));
     obj.push_back(Pair("pooledtx",         (uint64_t)mempool.size()));
     obj.push_back(Pair("chain",            Params().NetworkIDString()));
@@ -411,7 +371,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             "\nArguments:\n"
             "1. template_request         (json object, optional) A json object in the following spec\n"
             "     {\n"
-            "       \"powalgo\":\"xxxx\"     (string, optional) This can be set to \"sha256d\" or \"minotaurx\". If omitted, wallet's default is assumed (-powalgo conf option)\n"
+            "       \"powalgo\":\"xxxx\"     (string, optional) Use \"minotaurx\" (the default on this CPU network)\n"
             "       \"mode\":\"template\"    (string, optional) This must be set to \"template\", \"proposal\" (see BIP 23), or omitted\n"
             "       \"capabilities\":[     (array, optional) A list of strings\n"
             "           \"support\"          (string) client side supported feature, 'longpoll', 'coinbasetxn', 'coinbasevalue', 'proposal', 'serverlist', 'workid'\n"
@@ -556,7 +516,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
             break;
         }
     }
-    if (!algoFound)
+    if (!algoFound || powType != POW_TYPE_MINOTAURX)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid pow algorithm requested");
 
     if (strMode != "template")
@@ -778,6 +738,8 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("previousblockhash", pblock->hashPrevBlock.GetHex()));
     result.push_back(Pair("transactions", transactions));
     result.push_back(Pair("coinbaseaux", aux));
+    const CScript prefix = ResearchCoinbasePrefix(pindexPrev->nHeight + 1);
+    result.push_back(Pair("researchcoinbaseprefix", HexStr(prefix.begin(), prefix.end())));
     result.push_back(Pair("coinbasevalue", (int64_t)pblock->vtx[0]->vout[0].nValue));
     result.push_back(Pair("longpollid", chainActive.Tip()->GetBlockHash().GetHex() + i64tostr(nTransactionsUpdatedLast)));
     result.push_back(Pair("target", hashTarget.GetHex()));
@@ -1101,10 +1063,44 @@ UniValue estimaterawfee(const JSONRPCRequest& request)
     return result;
 }
 
+static UniValue getcpuinfo(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() > 1)
+        throw std::runtime_error("getcpuinfo ( height )\nReport CPU network rules and base reward for a non-genesis block.");
+    LOCK(cs_main);
+    const int height = request.params.empty() ? chainActive.Height() + 1 : request.params[0].get_int();
+    if (height < 1) throw JSONRPCError(RPC_INVALID_PARAMETER, "Height must be positive");
+    const auto& params = Params().GetConsensus();
+    UniValue result(UniValue::VOBJ);
+    result.pushKV("chain", Params().NetworkIDString());
+    result.pushKV("algorithm", "MinotaurX");
+    result.pushKV("cpu_rules_backend", "rust");
+    result.pushKV("spacing_seconds", params.nPowTargetSpacing);
+    result.pushKV("maturity_blocks", COINBASE_MATURITY);
+    result.pushKV("height", height);
+    result.pushKV("subsidy_payus", GetBlockSubsidy(height, params));
+    return result;
+}
+
+static UniValue getcpuheaderhash(const JSONRPCRequest& request)
+{
+    if (request.fHelp || request.params.size() != 1)
+        throw std::runtime_error("getcpuheaderhash headerhex\nHash one serialized 80-byte CPU header.");
+    const std::string hex = request.params[0].get_str();
+    if (hex.size() != 160 || !IsHex(hex))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Expected an 80-byte header");
+    CDataStream stream(ParseHex(hex), SER_NETWORK, PROTOCOL_VERSION);
+    CBlockHeader header;
+    stream >> header;
+    return header.GetPoWHash().GetHex();
+}
+
 static const CRPCCommand commands[] =
 { //  category              name                      actor (function)         argNames
   //  --------------------- ------------------------  -----------------------  ----------
     { "mining",             "getnetworkhashps",       &getnetworkhashps,       {"nblocks","height"} },
+    { "mining", "getcpuinfo", &getcpuinfo, {"height"} },
+    { "mining", "getcpuheaderhash", &getcpuheaderhash, {"headerhex"} },
     { "mining",             "getmininginfo",          &getmininginfo,          {} },
     { "mining",             "prioritisetransaction",  &prioritisetransaction,  {"txid","dummy","fee_delta"} },
     { "mining",             "getblocktemplate",       &getblocktemplate,       {"template_request"} },

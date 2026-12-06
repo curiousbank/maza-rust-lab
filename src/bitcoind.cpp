@@ -39,23 +39,11 @@
  * Use the buttons <code>Namespaces</code>, <code>Classes</code> or <code>Files</code> at the top of the page to start navigating the code.
  */
 
-void WaitForShutdown()
-{
-    bool fShutdown = ShutdownRequested();
-    // Tell the main threads to shutdown.
-    while (!fShutdown)
-    {
-        MilliSleep(200);
-        fShutdown = ShutdownRequested();
-    }
-    Interrupt();
-}
-
 //////////////////////////////////////////////////////////////////////////////
 //
 // Start
 //
-bool AppInit(int argc, char* argv[])
+static bool AppInit(int argc, char* argv[], bool& needs_cleanup)
 {
     bool fRet = false;
 
@@ -165,23 +153,24 @@ bool AppInit(int argc, char* argv[])
         PrintExceptionContinue(nullptr, "AppInit()");
     }
 
-    if (!fRet)
-    {
-        Interrupt();
-    } else {
-        WaitForShutdown();
-    }
-    Shutdown();
-
+    needs_cleanup = true;
     return fRet;
 }
 
-int main(int argc, char* argv[])
+// The Rust daemon entry point calls these functions for native service startup
+// and shutdown. Early exits (help or invalid options) start no workers.
+extern "C" bool zap_core_start(int argc, char* argv[], bool* needs_cleanup) noexcept
 {
     SetupEnvironment();
-
-    // Connect bitcoind signal handlers
     noui_connect();
+    return AppInit(argc, argv, *needs_cleanup);
+}
 
-    return (AppInit(argc, argv) ? EXIT_SUCCESS : EXIT_FAILURE);
+extern "C" bool zap_core_shutdown_requested() noexcept { return ShutdownRequested(); }
+extern "C" void zap_core_wait_tick() noexcept { MilliSleep(200); }
+
+extern "C" void zap_core_stop() noexcept
+{
+    Interrupt();
+    Shutdown();
 }

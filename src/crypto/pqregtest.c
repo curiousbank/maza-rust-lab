@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The MAZA post-quantum fork contributors
 // Distributed under the MIT software license, see COPYING.
 #include "pqregtest.h"
+#include <researchnetwork.h>
 
 /* Upstream's portable multi-level build, with only the verifier enabled. */
 #define MLD_CONFIG_NO_KEYPAIR_API
@@ -52,10 +53,9 @@ int maza_pqregtest_verify(int profile, const unsigned char *key, size_t key_size
                           const unsigned char *signature, size_t signature_size,
                           const unsigned char *digest)
 {
-#define CHAIN_ID "6e5c0cd5e370314129f612184fb999b4a2a41e3e6f1c5e5aa3b9a404570cb099"
-    static const unsigned char ctx44[] = "MAZA/pqregtest/v2/44/" CHAIN_ID;
-    static const unsigned char ctx65[] = "MAZA/pqregtest/v1/" CHAIN_ID;
-    static const unsigned char ctx87[] = "MAZA/pqregtest/v2/87/" CHAIN_ID;
+    static const unsigned char ctx44[] = "MAZA/" MAZA_RESEARCH_NETWORK "/v2/44/" MAZA_RESEARCH_GENESIS;
+    static const unsigned char ctx65[] = "MAZA/" MAZA_RESEARCH_NETWORK "/v1/" MAZA_RESEARCH_GENESIS;
+    static const unsigned char ctx87[] = "MAZA/" MAZA_RESEARCH_NETWORK "/v2/87/" MAZA_RESEARCH_GENESIS;
     if (!maza_pqregtest_valid_sizes(profile, key_size, signature_size)) return -1;
     switch (profile) {
     case 44:

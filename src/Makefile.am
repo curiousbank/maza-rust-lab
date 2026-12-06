@@ -30,7 +30,25 @@ LIBBITCOIN_COMMON=libbitcoin_common.a
 LIBBITCOIN_CONSENSUS=libbitcoin_consensus.a
 LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
-LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a
+ZAP_RUST_LIB = libzap_rules.la
+zap_rule_sources = consensus/zap.rs consensus/merkle.rs consensus/partial_merkle.rs \
+                   consensus/script.rs consensus/script_encoding.rs consensus/utxo_codec.rs consensus/locktime.rs consensus/address.rs consensus/transaction_wire.rs \
+                   consensus/witness_sighash.rs
+ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
+$(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
+	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_node --crate-type lib --emit=obj \
+	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
+	  -C relocation-model=pic -o $@ $<
+
+noinst_LTLIBRARIES = libzap_rules.la
+libzap_rules_la_SOURCES =
+libzap_rules_la_LIBADD = zap_rules.lo
+libzap_rules_la_LINK = $(LINK)
+
+zap_rules.lo: $(srcdir)/consensus/zap_native.rs $(addprefix $(srcdir)/,$(zap_rule_sources)) $(top_srcdir)/build-aux/rust-libtool.sh
+	$(AM_V_GEN)RUSTC="$(RUSTC)" ZAP_RUST_TARGET="$(ZAP_RUST_TARGET)" $(LIBTOOL) --tag=CC --mode=compile \
+	  $(SHELL) $(top_srcdir)/build-aux/rust-libtool.sh -c $(srcdir)/consensus/zap_native.rs -o $@
+LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a $(ZAP_RUST_LIB)
 LIBBITCOINQT=qt/libbitcoinqt.a
 LIBSECP256K1=secp256k1/libsecp256k1.la
 
@@ -50,7 +68,7 @@ $(LIBSECP256K1): $(wildcard secp256k1/src/*) $(wildcard secp256k1/include/*)
 # Make is not made aware of per-object dependencies to avoid limiting building parallelization
 # But to build the less dependent modules first, we manually select their order here:
 EXTRA_LIBRARIES += \
-  $(LIBBITCOIN_CRYPTO) \
+  crypto/libbitcoin_crypto.a \
   $(LIBBITCOIN_UTIL) \
   $(LIBBITCOIN_COMMON) \
   $(LIBBITCOIN_CONSENSUS) \
@@ -84,6 +102,8 @@ BITCOIN_CORE_H = \
   bloom.h \
   blockencodings.h \
   chain.h \
+  researchnetwork.h \
+  researchcoinbase.h \
   chainparams.h \
   chainparamsbase.h \
   chainparamsseeds.h \
@@ -453,7 +473,7 @@ if TARGET_WINDOWS
 mazad_SOURCES += bitcoind-res.rc
 endif
 
-mazad_LDADD = \
+mazad_LDADD = $(ZAP_NODE_ENTRY) \
   $(LIBBITCOIN_SERVER) \
   $(LIBBITCOIN_COMMON) \
   $(LIBUNIVALUE) \
@@ -519,7 +539,10 @@ if GLIBC_BACK_COMPAT
 endif
 
 libbitcoinconsensus_la_LDFLAGS = $(AM_LDFLAGS) -no-undefined $(RELDFLAGS)
-libbitcoinconsensus_la_LIBADD = $(LIBSECP256K1) $(CRYPTO_LIBS)
+# Order the subdirectory builds, including under parallel make.
+secp256k1/libsecp256k1_consensus.la: $(LIBSECP256K1)
+	$(AM_V_at)$(MAKE) $(AM_MAKEFLAGS) -C secp256k1 libsecp256k1_consensus.la
+libbitcoinconsensus_la_LIBADD = secp256k1/libsecp256k1_consensus.la $(CRYPTO_LIBS) $(ZAP_RUST_LIB)
 libbitcoinconsensus_la_CPPFLAGS = $(AM_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -DBUILD_BITCOIN_INTERNAL $(SSL_CFLAGS) -I$(srcdir)/crypto/vendor/mldsa-native/mldsa
 libbitcoinconsensus_la_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 
@@ -539,7 +562,8 @@ CRYPTO_HELPER_DIST += crypto/minotaurx/haval_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/md_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/sph_md_helper.c
 
-CLEANFILES = $(EXTRA_LIBRARIES)
+CLEANFILES = $(EXTRA_LIBRARIES) $(ZAP_NODE_ENTRY) zap_rules.lo zap_rules.$(OBJEXT)
+EXTRA_DIST += $(zap_rule_sources) consensus/zap_native.rs consensus/zap.h zap_node.rs
 
 CLEANFILES += *.gcda *.gcno
 CLEANFILES += compat/*.gcda compat/*.gcno

@@ -3,9 +3,12 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/zap.h>
+#include <algorithm>
 #include <primitives/block.h>
 
 #include <hash.h>
+#include <streams.h>
 #include <tinyformat.h>
 #include <utilstrencodings.h>
 #include <crypto/common.h>
@@ -42,9 +45,37 @@ uint256 CBlockHeader::MinotaurHashString(std::string data) {
 }
 
 // Maza: MinotaurX+Hive1.2: Get pow hash based on block type and UASF activation
+// Keep the hash implementations and their thread-local workspace on the native
+// side. The Rust graph receives no C++ exception, including on allocation failure.
+static bool ZapHashPrimitive(void* context, uint32_t algorithm, uint8_t* digest) noexcept
+{
+    uint512 input;
+    std::copy_n(digest, input.size(), input.begin());
+    try {
+        const uint512 result = GetHash(input, static_cast<TortureGarden*>(context), algorithm, nullptr);
+        std::copy_n(result.begin(), result.size(), digest);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 uint256 CBlockHeader::GetPoWHash() const
 {
-    
+    if (Params().GetConsensus().pqRegtest) {
+        CDataStream header(SER_NETWORK, PROTOCOL_VERSION);
+        header << *this;
+        TortureGarden context;
+        uint512 initial;
+        sph_sha512_init(&context.context_sha2);
+        sph_sha512(&context.context_sha2, &header[0], header.size());
+        sph_sha512_close(&context.context_sha2, initial.begin());
+        uint256 result;
+        if (!zap_minotaurx(initial.begin(), result.begin(), &context, ZapHashPrimitive))
+            throw std::runtime_error("ZAP MinotaurX hash primitive unavailable");
+        return result;
+    }
+
         if (nTime <= Params().GetConsensus().powForkTime)                                 // Check for MinotaurX activation (Note: This is a safe check, so long as we are only considering blocks since LCC forked from LTC)
             return GetHash();                                       // MinotaurX not activated; definitely sha256
 
