@@ -5,6 +5,7 @@ import stat
 import subprocess
 import tempfile
 
+from asset_instruction import parse_instruction
 from protocol import GENESIS, MAX_CONTENT, h, read_record, record_script
 from rpc import private_bytes
 
@@ -42,12 +43,14 @@ def single_recipient(envelope):
     return record_script("sealed", envelope)
 
 
-def seal(executable, recipient_file, source, output):
+def seal(executable, recipient_file, source, output, *, asset_instruction=False):
     recipient = read_file(recipient_file, 4096).strip()
     if not re.fullmatch(rb"age1pq1[023456789acdefghjklmnpqrstuvwxyz]+", recipient):
         raise ValueError("Expected one native age post-quantum public recipient")
     plain = read_file(source, MAX_CONTENT)
     validate_message(plain)
+    if asset_instruction:
+        parse_instruction(plain.decode("utf-8"))
     envelope = run_age(executable, ["-r", recipient.decode("ascii")], DOMAIN + plain)
     script = single_recipient(envelope)
     # Write the ciphertext once so review, signing, retries and lookup use the same bytes.
@@ -84,7 +87,7 @@ def open_message(executable, identity, envelope):
     return message.decode("utf-8")
 
 
-def confirmed_message(tx, txid, vout, expected_id, identity, executable):
+def confirmed_message(tx, txid, vout, expected_id, identity, executable, *, with_commitment=False):
     if tx["txid"] != txid or tx.get("confirmations", 0) < 1 or tx.get("in_active_chain") is False:
         raise ValueError("Expected a transaction confirmed on the active research chain")
     if not 0 <= vout < len(tx["vout"]):
@@ -98,4 +101,7 @@ def confirmed_message(tx, txid, vout, expected_id, identity, executable):
     if expected_id is not None and expected_id != record_id:
         raise ValueError("Unexpected record hash")
     message = open_message(executable, identity, record[2])
-    return dict(txid=txid, vout=vout, record_id=record_id, text=message)
+    result = dict(txid=txid, vout=vout, record_id=record_id, text=message)
+    if with_commitment:
+        result.update(envelope_sha256=h(record[2]).hex(), block=tx["blockhash"])
+    return result

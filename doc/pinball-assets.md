@@ -31,6 +31,28 @@ python3 contrib/pqregtest/test_pinball_signal.py --daemon build-pq/src/mazad --o
 
 The fixture creates disposable keys, two independent asset registrations and two transfers of each. It checks confirmation depth, mismatched instructions and a reorganization, then tests standard-only relay. Pinball production uses MAZA for Signals today. A production bridge would also need authenticated issuance, address ownership, backups for the encrypted envelopes, and an idempotent ownership index with per-block rollback and recovery.
 
+## Encrypted registration and transfer
+
+The research wallet can put the encrypted instructions themselves on ZAP. A Thing is a single asset. An Extra has its own owner and names a parent Thing. Each gets a random UUIDv4 so public transactions need no Pinball account or database identifier.
+
+The `PB-ASSET/1` instruction has two actions, `register` and `transfer`. Both specify the ZAP genesis hash, asset kind and ID, previous transaction ID and output index, recipient's ZAP address and last valid settlement height. An Extra also carries its parent's ID. The parser rejects duplicate and unknown fields. The only behavior an inscription can describe is one of these two operations.
+
+1. The issuing app authenticates the people involved, verifies control of the intended addresses and records the terms it approved. It reserves a distinct confirmed issuance outpoint for each new asset in its own registry. A transfer starts at the asset's latest registered outpoint.
+2. Run `wallet.py seal --asset-instruction --recipient-file inbox.pub --input instruction.json --output instruction.age`. The recipient is the public half of the Pinball research inbox. The command prints the inscription record ID. Publish the file with `spend --sealed instruction.age` using a separate postage output. The app grants the appropriate member read access to this confirmed record.
+3. Hash the **bytes of instruction.age** with SHA-256. The current owner signs `spend --asset-handoff DIGEST` using the registered outpoint and the recipient from the approved instruction. The inscription must confirm by the settlement block, and settlement must confirm at or before the expiry height. Reading a message or finding a matching digest grants no spending authority.
+4. The research inbox adapter checks the member's grant before decrypting. It compares the decrypted instruction with the application's independent approval, verifies the owner-signed spend and its ciphertext commitment, and checks the confirmation window. The default confirmation depth is six.
+
+`read_asset_book` replays these verified events at an observed tip. It checks the chain of previous owners, parent Thing, block ancestry and confirmed unspent outputs. If a carrier was spent and no verified successor was supplied, it returns `spent_without_verified_successor` with no current owner. Repeating the same event changes nothing. A chain reorganization requires a fresh read and the receipts for the new branch.
+
+The reference reader walks block headers back to the oldest supplied anchor and returns the result in memory. For a long-running Pinball integration, persist the asset index and per-block undo records, index verified headers locally and reconcile from the last common ancestor. Keep approvals, grant issuance and decryption identities under the app's control. Replacing or losing an inbox key affects future access to earlier ciphertext; keep protected recovery copies. Public observers can still see the carrier, transaction graph and timing.
+
+The native fixture registers and transfers both a Thing and its Extra. It creates its own temporary wallets, inbox and chain. Supply the experimental ZAP binary, OpenSSL 3.5 or later with ML-DSA, and age 1.4 with its post-quantum identity generator.
+
+```sh
+python3 contrib/pqregtest/test_asset_instructions.py --daemon build-pq/src/mazad \
+  --openssl /path/to/openssl-3.5 --age /path/to/age --age-keygen /path/to/age-keygen
+```
+
 ## Security scope
 
 ZAP’s native witness-v2 wallet profiles use ML-DSA-44, ML-DSA-65 or ML-DSA-87. Legacy output types remain available. Tor v3 authenticates its service identity using Ed25519. Rust handles the node entry point and CPU consensus rules while the MAZA-derived native code still handles storage, transport and script validation. These components have distinct security properties. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Tor v3 address specification](https://spec.torproject.org/rend-spec/encoding-onion-addresses.html)
