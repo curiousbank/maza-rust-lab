@@ -4,7 +4,6 @@ import argparse
 from contextlib import ExitStack
 import fcntl
 import json
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -12,7 +11,7 @@ import time
 
 from demo import PrivateNode
 from protocol import h
-from rpc import LocalRPC, RpcError, open_directory
+from rpc import LocalRPC, RpcError, chain_directory
 from segwit_addr import encode
 
 
@@ -29,8 +28,7 @@ def positive(maximum):
 
 
 def inspect(node):
-    node.verify_chain()
-    info = node.rpc("getblockchaininfo")
+    info = node.verify_chain()
     rules = node.rpc("getcpuinfo")
     if rules["algorithm"] != "MinotaurX" or rules["chain"] != info["chain"]:
         raise ValueError("CPU network rules unavailable")
@@ -117,11 +115,7 @@ def main():
         return
     # Lock the existing private chain directory (no wallet or lock file is created).
     node.verify_chain()
-    with ExitStack() as cleanup:
-        base = open_directory(args.datadir)
-        cleanup.callback(os.close, base)
-        fd = open_directory(node.rpc("getcpuinfo")["chain"], dir_fd=base)
-        cleanup.callback(os.close, fd)
+    with chain_directory(args.datadir) as fd:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for index in range(args.batches):
             if index:

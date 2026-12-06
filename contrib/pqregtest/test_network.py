@@ -3,7 +3,7 @@ from pathlib import Path
 import os, tempfile, json, subprocess
 import argparse
 from demo import PrivateNode
-from protocol import GENESIS, h, h2, u32
+from protocol import GENESIS, h, u32
 from segwit_addr import encode
 
 parser=argparse.ArgumentParser(description=__doc__)

@@ -6,7 +6,6 @@ from pathlib import Path
 import tempfile
 
 from cpu import inspect, mine, relay
-from demo import PrivateNode
 from farm import Farm, catch_up
 from protocol import COIN, GENESIS, h, h2
 from rpc import RpcError

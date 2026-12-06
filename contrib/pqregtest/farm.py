@@ -9,7 +9,7 @@ import time
 
 from cpu import DEFAULT_RPC, inspect, mine, positive
 from demo import PrivateNode
-from rpc import LocalRPC, RpcError, open_directory
+from rpc import LocalRPC, RpcError, chain_directory, open_directory
 
 MAX_NODES = 8
 
@@ -138,8 +138,7 @@ def main():
             primary=LocalRPC(args.primary_datadir, args.port)
             primary.verify_chain()
             if args.reward:
-                owner=open_directory(primary.data / primary.rpc("getcpuinfo")["chain"])
-                cleanup.callback(os.close, owner)
+                owner = cleanup.enter_context(chain_directory(primary.data))
                 fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         farm=Farm(args.daemon, args.state, primary)
         cleanup.callback(farm.resize, 0)
