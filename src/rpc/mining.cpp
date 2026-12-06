@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/zap.h>
 #include <base58.h>
 #include <amount.h>
 #include <chain.h>
@@ -1073,6 +1074,11 @@ static UniValue getcpuinfo(const JSONRPCRequest& request)
     UniValue result(UniValue::VOBJ);
     result.pushKV("chain", Params().NetworkIDString());
     result.pushKV("algorithm", "MinotaurX");
+#ifdef ENABLE_ZAP_RUST
+    result.pushKV("cpu_rules_backend", "rust");
+#else
+    result.pushKV("cpu_rules_backend", "cpp");
+#endif
     result.pushKV("spacing_seconds", params.nPowTargetSpacing);
     result.pushKV("maturity_blocks", COINBASE_MATURITY);
     result.pushKV("height", height);

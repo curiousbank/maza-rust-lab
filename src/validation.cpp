@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/zap.h>
 #include <validation.h>
 #include <boost/bind/bind.hpp>
 
@@ -1146,6 +1147,10 @@ bool ReadBlockFromDisk(CBlock& block, const CBlockIndex* pindex, const Consensus
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
+#ifdef ENABLE_ZAP_RUST
+    if (consensusParams.pqRegtest)
+        return zap_subsidy(nHeight, consensusParams.nSubsidyHalvingInterval, COIN);
+#endif
 	CAmount nMinSubsidy = 1 * COIN;
 	CAmount nSubsidy = 5000 * COIN;
 		int halvings;

@@ -30,7 +30,20 @@ LIBBITCOIN_COMMON=libbitcoin_common.a
 LIBBITCOIN_CONSENSUS=libbitcoin_consensus.a
 LIBBITCOIN_CLI=libbitcoin_cli.a
 LIBBITCOIN_UTIL=libbitcoin_util.a
-LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a
+if ENABLE_ZAP_RUST
+ZAP_RUST_LIB = libzap_rules.a
+ZAP_NODE_ENTRY = zap_node.$(OBJEXT)
+$(ZAP_NODE_ENTRY): $(srcdir)/zap_node.rs
+	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_node --crate-type lib --emit=obj \
+	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
+	  -C relocation-model=pic -o $@ $<
+
+$(ZAP_RUST_LIB): $(srcdir)/consensus/zap.rs
+	$(AM_V_GEN)$(RUSTC) --edition=2021 --crate-name zap_rules --crate-type staticlib \
+	  $(if $(ZAP_RUST_TARGET),--target $(ZAP_RUST_TARGET)) -C opt-level=2 -C panic=abort \
+	  -C relocation-model=pic -o $@ $<
+endif
+LIBBITCOIN_CRYPTO=crypto/libbitcoin_crypto.a $(ZAP_RUST_LIB)
 LIBBITCOINQT=qt/libbitcoinqt.a
 LIBSECP256K1=secp256k1/libsecp256k1.la
 
@@ -50,7 +63,7 @@ $(LIBSECP256K1): $(wildcard secp256k1/src/*) $(wildcard secp256k1/include/*)
 # Make is not made aware of per-object dependencies to avoid limiting building parallelization
 # But to build the less dependent modules first, we manually select their order here:
 EXTRA_LIBRARIES += \
-  $(LIBBITCOIN_CRYPTO) \
+  crypto/libbitcoin_crypto.a \
   $(LIBBITCOIN_UTIL) \
   $(LIBBITCOIN_COMMON) \
   $(LIBBITCOIN_CONSENSUS) \
@@ -455,7 +468,7 @@ if TARGET_WINDOWS
 mazad_SOURCES += bitcoind-res.rc
 endif
 
-mazad_LDADD = \
+mazad_LDADD = $(ZAP_NODE_ENTRY) \
   $(LIBBITCOIN_SERVER) \
   $(LIBBITCOIN_COMMON) \
   $(LIBUNIVALUE) \
@@ -521,7 +534,7 @@ if GLIBC_BACK_COMPAT
 endif
 
 libbitcoinconsensus_la_LDFLAGS = $(AM_LDFLAGS) -no-undefined $(RELDFLAGS)
-libbitcoinconsensus_la_LIBADD = $(LIBSECP256K1) $(CRYPTO_LIBS)
+libbitcoinconsensus_la_LIBADD = $(LIBSECP256K1) $(CRYPTO_LIBS) $(ZAP_RUST_LIB)
 libbitcoinconsensus_la_CPPFLAGS = $(AM_CPPFLAGS) -I$(builddir)/obj -I$(srcdir)/secp256k1/include -DBUILD_BITCOIN_INTERNAL $(SSL_CFLAGS) -I$(srcdir)/crypto/vendor/mldsa-native/mldsa
 libbitcoinconsensus_la_CXXFLAGS = $(AM_CXXFLAGS) $(PIE_FLAGS)
 
@@ -541,7 +554,8 @@ CRYPTO_HELPER_DIST += crypto/minotaurx/haval_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/md_helper.c
 CRYPTO_HELPER_DIST += crypto/minotaurx/sph_md_helper.c
 
-CLEANFILES = $(EXTRA_LIBRARIES)
+CLEANFILES = $(EXTRA_LIBRARIES) $(ZAP_RUST_LIB) $(ZAP_NODE_ENTRY)
+EXTRA_DIST += consensus/zap.rs consensus/zap.h zap_node.rs
 
 CLEANFILES += *.gcda *.gcno
 CLEANFILES += compat/*.gcda compat/*.gcno
