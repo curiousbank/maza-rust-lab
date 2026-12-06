@@ -52,6 +52,31 @@ else
 fi
 AC_PROG_CXX
 
+AC_ARG_ENABLE([zap-rust],
+    [AS_HELP_STRING([--disable-zap-rust], [build the C++ reference implementation of ZAP consensus])],
+    [], [enable_zap_rust=yes])
+AC_ARG_VAR([RUSTC], [Rust compiler for ZAP CPU consensus])
+AC_ARG_VAR([ZAP_RUST_TARGET], [rustc target triple when cross-compiling ZAP])
+AS_IF([test "x$enable_zap_rust" = xyes], [
+    AC_PATH_PROG([RUSTC], [rustc])
+    AS_IF([test -z "$RUSTC"], [AC_MSG_ERROR([ZAP requires rustc, or use --disable-zap-rust for the reference build])])
+    AS_IF([test "x$cross_compiling" = xyes && test -z "$ZAP_RUST_TARGET"],
+        [AC_MSG_ERROR([set ZAP_RUST_TARGET when cross-compiling the Rust backend])])
+    AC_MSG_CHECKING([native libraries for the Rust target])
+    echo 'pub fn link_probe() {}' > conftest.rs
+    AS_IF([! LC_ALL=C "$RUSTC" --crate-name zap_link_probe --crate-type staticlib \
+           ${ZAP_RUST_TARGET:+--target "$ZAP_RUST_TARGET"} --print=native-static-libs \
+           -C panic=abort conftest.rs -o conftest.a 2>conftest.rust-libs],
+          [cat conftest.rust-libs >&AS_MESSAGE_LOG_FD
+           AC_MSG_ERROR([cannot compile a Rust static library for this target])])
+    zap_native_libs=`sed -n 's/^note: native-static-libs: //p' conftest.rust-libs`
+    AC_MSG_RESULT([$zap_native_libs])
+    LIBS="$LIBS $zap_native_libs"
+    rm -f conftest.rs conftest.a conftest.rust-libs
+    AC_DEFINE([ENABLE_ZAP_RUST], [1], [Use the Rust consensus rules on ZAP CPU])
+])
+AM_CONDITIONAL([ENABLE_ZAP_RUST], [test "x$enable_zap_rust" = xyes])
+
 dnl By default, libtool for mingw refuses to link static libs into a dll for
 dnl fear of mixing pic/non-pic objects, and import/export complications. Since
 dnl we have those under control, re-enable that functionality.

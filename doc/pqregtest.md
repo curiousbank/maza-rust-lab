@@ -4,7 +4,7 @@ Use a dedicated data directory. The native chain ID is `zapcpu` and the genesis 
 
 ## Build and run
 
-Build prerequisites include a C/C++ compiler, autoconf, automake, libtool, pkg-config, libevent, OpenSSL development headers and the Boost system, filesystem, thread, chrono and program-options libraries. Use Python 3.9+ and OpenSSL 3.5+ with ML-DSA support for the terminal wallet. The inbox and complete integration test also need the official age and age-keygen executables (tested with [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)). Public inscription and payment commands work without age. For onion address verification the node needs an OpenSSL build providing SHA3-256. The node links the included [mldsa-native v2.1.0 verifier](https://github.com/pq-code-package/mldsa-native/tree/c9999d77599a9f0f0281ad745ad59a83f177b22c).
+Build prerequisites include Rust 1.75 or later, a C/C++ compiler, autoconf, automake, libtool, pkg-config, libevent, OpenSSL development headers and the Boost system, filesystem, thread, chrono and program-options libraries. Use Python 3.9+ and OpenSSL 3.5+ with ML-DSA support for the terminal wallet. The inbox and complete integration test also need the official age and age-keygen executables (tested with [age 1.4.0](https://github.com/FiloSottile/age/releases/tag/v1.4.0)). Public inscription and payment commands work without age. For onion address verification the node needs an OpenSSL build providing SHA3-256. The node links the included [mldsa-native v2.1.0 verifier](https://github.com/pq-code-package/mldsa-native/tree/c9999d77599a9f0f0281ad745ad59a83f177b22c).
 
 ```sh
 ./autogen.sh
@@ -132,6 +132,21 @@ Each node uses its own data directory. The client requires a local Tor SOCKS5 li
 
 The two-node integration test accepts `--onion`, `--socks-port` and `--origin-p2p-port`. Point a disposable Tor v3 service for virtual port 31444 at that loopback origin port. The test creates both nodes, mines signed payments and reads the records back from the second node. The release was exercised against an isolated Tor network with its own authorities and relays.
 
+## Rust node
+
+Build the `experiment/zap-cpu` branch using the commands above. Rust is enabled by default. Run `maza-cli -zapcpu getcpuinfo` using your node’s data directory. The `cpu_rules_backend` field reads `rust`. The program keeps the existing `mazad` executable name for service compatibility.
+
+Rust runs the daemon lifecycle, the MinotaurX hash graph, proof-of-work target checks, the 24-block Dark Gravity Wave retarget and the MAZA subsidy schedule. Both backends use the same native hash primitives, script interpreter, ML-DSA verifier, transaction store, RPC and Tor v3 transport. They accept the same network ID, messages, database format and genesis. An existing node can be stopped cleanly, upgraded and started against its current data directory. On a two-node network, wait for the first peer to reconnect and agree on a block before upgrading the second.
+
+For a reference build, use a separate build directory and add `--disable-zap-rust` to the same configure command. For cross-compilation, set `ZAP_RUST_TARGET` to the installed target triple matching your C/C++ toolchain. Run the following from the repository root, substituting paths to both compiled daemons.
+
+```sh
+python3 contrib/pqregtest/test_rust_rules.py
+python3 contrib/pqregtest/test_rust_node.py --reference build-reference/src/mazad --candidate build-pq/src/mazad
+```
+
+The first test compares the compiled Rust target, retarget and subsidy rules with independent integer arithmetic. The second compares MinotaurX digests, exchanges blocks in both directions and checks the UTXO commitment after a reorganization. All generated blocks use disposable local directories.
+
 ## Rust record reader
 
 The dependency-free Rust executable reads a single output script copied from a decoded transaction. It prints a tab-separated record kind, the MIME type for a file, and the content bytes as lowercase hex. Sealed records yield ciphertext hex. A message stores UTF-8 bytes. Terminals never interpret record contents as control characters. The tool runs offline. It reads the supplied script argument and never opens an RPC connection or a signing key.
@@ -145,7 +160,7 @@ rustc --edition=2021 -D warnings rust/src/main.rs -o "$RUST_BUILD/maza-record"
 python3 -B rust/test_vectors.py "$RUST_BUILD/maza-record"
 ```
 
-The example prints `message` and `6869` (the UTF-8 bytes for “hi”). Cargo users can also build via `cargo build --manifest-path rust/Cargo.toml`. The cross-language test compares the published wallet vectors, boundary-length payloads and invalid encodings against the Python implementation. The C++ daemon continues to implement consensus.
+The example prints `message` and `6869` (the UTF-8 bytes for “hi”). Cargo users can also build via `cargo build --manifest-path rust/Cargo.toml`. The cross-language test compares the published wallet vectors, boundary-length payloads and invalid encodings against the Python implementation.
 
 Every non-genesis coinbase must start with the minimally encoded block height followed by a push of the ASCII chain ID. Mining clients can copy the exact prefix from `getblocktemplate.researchcoinbaseprefix` before appending their extra nonce. This separates the origin of spendable outputs on these two test chains. The ML-DSA wallet also binds signatures to the chain genesis. Other chains do not automatically inherit either rule.
 
@@ -155,7 +170,7 @@ All three profiles use a native witness version 2 output. ML-DSA-65 retains its 
 
 The witness contains exactly the raw FIPS 204 signature and raw public key, in that order. The signed message is the 32 raw bytes of the witness-v0/BIP143 signature digest with fixed `SIGHASH_ALL`, the native output script as scriptCode and the actual input amount. Profile 65 uses the chain-specific ASCII context `MAZA/zapcpu/v1/<genesis>`. For 44 and 87 the context is `MAZA/zapcpu/v2/<decimal-profile>/<genesis>`. No trailing NUL or sighash byte is included. The provisional validation charges are 64 sigop-cost units for 44 and 65 and 128 for 87. These budgets need independent measurement on representative hardware. [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [BIP 143](https://bips.dev/143/)
 
-**Rust work starts at the wire boundary.** For an independent implementation, reproduce every public fixture in [vectors.json](../contrib/pqregtest/vectors.json), verify the signatures with a maintained FIPS 204 library, and compare the resulting address, digest, txid, witness txid and decoded record with the reference node. The keys in the fixtures are public and the outpoints are synthetic. Signatures may differ on re-signing; verification of the supplied bytes should be deterministic. A Rust signer or reader can interoperate with the C++ validator before anyone considers replacing consensus code. A port to another chain needs its own activation rules, address prefix, genesis-bound signature contexts, fee/resource limits and downgrade tests.
+For an independent wallet implementation, reproduce every public fixture in [vectors.json](../contrib/pqregtest/vectors.json), verify the signatures with a maintained FIPS 204 library, and compare the resulting address, digest, txid, witness txid and decoded record with the reference node. The keys in the fixtures are public and the outpoints are synthetic. Signatures may differ on re-signing; verification of the supplied bytes should be deterministic. A port to another chain needs its own activation rules, address prefix, genesis-bound signature contexts, fee/resource limits and downgrade tests.
 
 ## Before a public network could adopt this
 
