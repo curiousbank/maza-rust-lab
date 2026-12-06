@@ -53,9 +53,19 @@ def exercise(binary, openssl, lab):
         tiny = node.rpc("sendrawtransaction", funding_raw(blocks[0], 1, destination(owners[0])))
         funds = [node.rpc("sendrawtransaction", funding_raw(block, 250_000, destination(owners[0])))
                  for block in blocks[1:3]]
+        rpc_args = ["--datadir", node.data, "--rpcport", node.port]
+        boundary = ["spend", *rpc_args, "--txid", funds[0], "--vout", 0, "--to", owners[1],
+                    "--key", keys[0], "--asset-handoff", "00"*32, "--fee-payus"]
+        wallet(*boundary, 249_000, refusal="confirmed carrier")
         funding_block = node.mine_fixture(1, miner)[0]
         check(node.rpc("gettxout", tiny, 0)["value"] * COIN == 1, "one-payu research funding")
-        rpc_args = ["--datadir", node.data, "--rpcport", node.port]
+        wallet(*boundary, 249_001, "--submit", refusal="1,000 payus after the fee")
+        check(node.rpc("gettxout", funds[0], 0) is not None, "refused handoff consumed its carrier")
+        signed = wallet(*boundary, 249_000)
+        check(node.rpc("decoderawtransaction", signed)["vout"][0]["value"] * COIN == 1_000, "minimum carrier")
+        generic = ["--pinball-signal" if arg == "--asset-handoff" else arg for arg in boundary]
+        signed = wallet(*generic, 249_001)
+        check(node.rpc("decoderawtransaction", signed)["vout"][0]["value"] * COIN == 999, "standalone signal")
         confirmed_hops = []
         for asset, initial in zip(("thing-demo", "extra-demo"), funds):
             carrier, confirmed = initial, funding_block
@@ -64,7 +74,7 @@ def exercise(binary, openssl, lab):
                 envelope = f"opaque fixture {asset} transfer {ix}".encode()
                 digest = hashlib.sha256(envelope).hexdigest()
                 pay = ["spend", *rpc_args, "--txid", carrier, "--vout", 0, "--fee-payus", 50_000,
-                       "--key", keys[ix], "--to", owners[ix+1], "--pinball-signal", digest]
+                       "--key", keys[ix], "--to", owners[ix+1], "--asset-handoff", digest]
                 txid = wallet(*pay, "--submit")
                 block = node.mine_fixture(1, miner)[0]
                 expected = {"kind":"pinball-signal", "vout":1, "envelope_sha256":digest}
@@ -84,7 +94,7 @@ def exercise(binary, openssl, lab):
                     registered[registered.index("--previous-txid")+1] = tiny
                     wallet(*registered, refusal="registered PQ carrier")
                 doc = json.loads(wallet(*shallow))
-                check(doc["txid"] == txid and doc["vout"] == 0 and doc["as_of_tip"] == block, "confirmed outpoint")
+                check(doc["txid"] == txid and doc["vout"] == 0 and doc["observed_tip"] == block, "confirmed outpoint")
                 for field, value, reason in (("--previous-owner", owners[ix+1], "registered PQ carrier"),
                                              ("--to", owners[ix], "recipient PQ carrier"),
                                              ("--envelope-sha256", "00"*32, "approved Pinball Signal")):

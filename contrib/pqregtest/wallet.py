@@ -16,6 +16,11 @@ from rpc import LocalRPC, RpcError, private_bytes
 from sealed import confirmed_message, read_file, seal, single_recipient
 
 
+# The first Pinball asset experiment uses one logical unit with enough coin in
+# its carrier to clear the nominal witness dust calculation for all profiles.
+ASSET_CARRIER_MIN = 1_000
+
+
 def openssl(executable, args, password, data=None):
     # An inherited pipe keeps the passphrase out of arguments, files and the environment.
     read_end, write_end = os.pipe()
@@ -97,9 +102,16 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     value = int(output["value"] * COIN)
     if args.fee_payus >= value:
         raise ValueError("Fee must be smaller than the selected output")
+    signal_digest = args.pinball_signal
+    if args.asset_handoff is not None:
+        if output["confirmations"] < 1:
+            raise ValueError("An asset handoff requires a confirmed carrier")
+        if value - args.fee_payus < ASSET_CARRIER_MIN:
+            raise ValueError("The recipient carrier must keep at least 1,000 payus after the fee")
+        signal_digest = args.asset_handoff
     record = None
-    if args.pinball_signal is not None:
-        record = record_script("pinball-signal", bytes.fromhex(args.pinball_signal))
+    if signal_digest is not None:
+        record = record_script("pinball-signal", bytes.fromhex(signal_digest))
     elif args.message is not None:
         record = record_script("message", args.message.encode())
     elif args.inscribe:
@@ -120,11 +132,6 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     raw = spend.encode([signature, pub]).hex()
     return node.rpc("sendrawtransaction", raw) if args.submit else raw
 
-
-
-# The first Pinball asset experiment uses one logical unit with enough coin in
-# its carrier to clear the nominal witness dust calculation for all profiles.
-ASSET_CARRIER_MIN = 1_000
 
 
 def verify_handoff(node, args):
@@ -161,7 +168,7 @@ def verify_handoff(node, args):
 
     if node.rpc("getbestblockhash") != tip:
         raise ValueError("Chain tip changed during verification; retry the read")
-    return {"txid": args.txid, "vout": 0, "block": args.block, "as_of_tip": tip,
+    return {"txid": args.txid, "vout": 0, "block": args.block, "observed_tip": tip,
             "envelope_sha256": args.envelope_sha256}
 
 
@@ -205,6 +212,8 @@ def main():
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
     payload = pay.add_mutually_exclusive_group()
+    payload.add_argument("--asset-handoff", type=hex_digest, metavar="SHA256",
+                         help="transfer one confirmed PQ carrier and preserve the 1,000-payu minimum after fees")
     payload.add_argument("--pinball-signal", type=hex_digest, metavar="SHA256",
                          help="commit to the SHA-256 of a Pinball Signal’s exact encrypted envelope bytes")
     payload.add_argument("--message", help="public UTF-8 text, up to 4096 bytes")

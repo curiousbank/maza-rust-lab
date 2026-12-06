@@ -20,9 +20,9 @@ ZAP’s permissive educational relay can mine a physical one-payu output. With s
 
 ## Try it with test coins
 
-The wallet’s `spend --pinball-signal SHA256` option includes the commitment in a signed transaction. Running `spend` produces transaction hex. The existing explicit `--submit` option broadcasts to the selected educational node. Supply the previous output, fee and recipient as for an ordinary wallet spend. `wallet.py read` and the Rust `maza-record` reader both report the envelope digest.
+Use `spend --asset-handoff SHA256` for a registered carrier. The wallet requires a confirmed input and checks the recipient retains at least 1,000 payus after the fee before signing. Use `spend --pinball-signal SHA256` for an independent message. Its ordinary payment rules allow smaller outputs, so spending a registered carrier through that path can end the asset’s history. Running `spend` produces transaction hex. The existing explicit `--submit` option broadcasts to the selected educational node. Supply the previous output, fee and recipient as for an ordinary wallet spend. `wallet.py read` and the Rust `maza-record` reader both report the envelope digest.
 
-The read-only `verify-handoff` command uses the active ZAP chain and checks both the previous carrier and the signed handoff. Its default depth is six confirmations. It returns the block, new outpoint and tip observed during the check. It can verify a historical hop after the recipient spends it. Revalidate the chain of hops after a reorganization before displaying current ownership.
+The read-only `verify-handoff` command uses the active ZAP chain and checks both the previous carrier and the signed handoff. Its default depth is six confirmations. It returns the block, new outpoint and the tip observed before and after the reads. These RPC observations can race a reorganization. An ownership index must verify ancestry against its own committed block checkpoint and undo disconnected transfers. It can verify a historical hop after the recipient spends it. Revalidate the chain of hops after a reorganization before displaying current ownership.
 
 ```sh
 python3 contrib/pqregtest/wallet.py verify-handoff --help
