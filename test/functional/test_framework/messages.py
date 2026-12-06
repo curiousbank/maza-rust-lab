@@ -23,7 +23,6 @@ import socket
 import struct
 import time
 
-import maza_scrypt
 from test_framework.siphash import siphash256
 from test_framework.util import hex_str_to_bytes, bytes_to_hex_str
 
@@ -546,6 +545,7 @@ class CBlockHeader():
             r += struct.pack("<I", self.nNonce)
             self.sha256 = uint256_from_str(hash256(r))
             self.hash = encode(hash256(r)[::-1], 'hex_codec').decode('ascii')
+            import maza_scrypt  # Needed only for the legacy proof-of-work hash.
             self.scrypt256 = uint256_from_str(maza_scrypt.getPoWHash(r))
 
     def rehash(self):

@@ -4,6 +4,7 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <chainparamsbase.h>
+#include <researchnetwork.h>
 
 #include <tinyformat.h>
 #include <util.h>
@@ -14,20 +15,16 @@ const std::string CBaseChainParams::MAIN = "main";
 const std::string CBaseChainParams::TESTNET = "test";
 const std::string CBaseChainParams::REGTEST = "regtest";
 
-const std::string CBaseChainParams::PQREGTEST = "pqregtest";
+const std::string CBaseChainParams::PQREGTEST = MAZA_RESEARCH_NETWORK;
 
 void AppendParamsHelpMessages(std::string& strUsage, bool debugHelp)
 {
     strUsage += HelpMessageGroup(_("Chain selection options:"));
-    strUsage += HelpMessageOpt("-testnet", _("Use the test chain"));
-    strUsage += HelpMessageOpt("-pqregtest", _("Use the private ML-DSA research chain (offline by default)."));
-    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -pqregtest with a loopback P2P listener."));
+    strUsage += HelpMessageOpt("-zapcpu", _("Use the private ML-DSA research chain (offline by default)."));
+    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -zapcpu with a loopback P2P listener."));
     strUsage += HelpMessageOpt("-pqpeer=<onion>", _("Dial this v3 onion through local Tor; may be repeated."));
     strUsage += HelpMessageOpt("-pqsocksport=<port>", _("Local Tor SOCKS port on 127.0.0.1 (default 9050)."));
-    if (debugHelp) {
-        strUsage += HelpMessageOpt("-regtest", "Enter regression test mode, which uses a special chain in which blocks can be solved instantly. "
-                                   "This is intended for regression testing tools and app development.");
-    }
+
 }
 
 /**
@@ -63,8 +60,8 @@ class CBaseRegTestParams : public CBaseChainParams
 public:
     explicit CBaseRegTestParams(bool pq = false)
     {
-        nRPCPort = pq ? 28443 : 19443;
-        strDataDir = pq ? "pqregtest" : "regtest";
+        nRPCPort = pq ? 31443 : 19443;
+        strDataDir = pq ? "zapcpu" : "regtest";
     }
 };
 
@@ -92,23 +89,17 @@ std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const std::string& chain
 
 void SelectBaseParams(const std::string& chain)
 {
+    if (chain != CBaseChainParams::PQREGTEST)
+        throw std::runtime_error("Only the dedicated research network is supported");
     globalChainBaseParams = CreateBaseChainParams(chain);
 }
 
 std::string ChainNameFromCommandLine()
 {
-    bool fRegTest = gArgs.GetBoolArg("-regtest", false);
-    bool fTestNet = gArgs.GetBoolArg("-testnet", false);
-
-    if (gArgs.GetBoolArg("-pqregtest", false)) {
-        if (fTestNet || fRegTest) throw std::runtime_error("-pqregtest requires a separate network");
-        return CBaseChainParams::PQREGTEST;
-    }
-    if (fTestNet && fRegTest)
-        throw std::runtime_error("Invalid combination of -regtest and -testnet.");
-    if (fRegTest)
-        return CBaseChainParams::REGTEST;
-    if (fTestNet)
-        return CBaseChainParams::TESTNET;
-    return CBaseChainParams::MAIN;
+    if (!gArgs.GetBoolArg("-zapcpu", false) || gArgs.GetBoolArg("-testnet", false) ||
+        gArgs.GetBoolArg("-mazapb", false) || gArgs.GetBoolArg("-mazaqr", false) ||
+        gArgs.GetBoolArg("-regtest", false) || gArgs.GetBoolArg("-pqregtest", false) ||
+        gArgs.GetBoolArg("-zaqcpu", false))
+        throw std::runtime_error("This binary requires -zapcpu alone as its chain selector");
+    return CBaseChainParams::PQREGTEST;
 }

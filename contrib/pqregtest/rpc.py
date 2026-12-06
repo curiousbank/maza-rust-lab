@@ -1,5 +1,6 @@
 """Cookie-authenticated RPC to an explicitly selected node on IPv4 loopback."""
 import base64
+from contextlib import contextmanager
 from decimal import Decimal
 import http.client
 import json
@@ -10,7 +11,7 @@ import stat
 from protocol import GENESIS
 
 
-RESEARCH_CHAIN = "pqregtest"
+RESEARCH_CHAIN = "zapcpu"
 
 
 class RpcError(Exception):
@@ -49,16 +50,23 @@ def open_directory(path, *, dir_fd=None):
     return fd
 
 
-def research_cookie(datadir):
+@contextmanager
+def chain_directory(datadir):
+    """Open this network's fixed directory relative to the validated data directory."""
     base = open_directory(datadir)
     try:
         chain = open_directory(RESEARCH_CHAIN, dir_fd=base)
         try:
-            cookie = private_bytes(".cookie", 75, dir_fd=chain)
+            yield chain
         finally:
             os.close(chain)
     finally:
         os.close(base)
+
+
+def research_cookie(datadir):
+    with chain_directory(datadir) as directory:
+        cookie = private_bytes(".cookie", 75, dir_fd=directory)
     if not re.fullmatch(rb"__cookie__:[0-9a-f]{64}", cookie):
         raise ValueError("Invalid research RPC cookie")
     return cookie

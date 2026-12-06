@@ -22,6 +22,7 @@
 #include <fstream>
 #include <stdint.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
@@ -1314,12 +1315,17 @@ BOOST_AUTO_TEST_CASE(script_GetScriptAsm)
 
     BOOST_CHECK_EQUAL(derSig + "00 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "00")) << vchPubKey, true));
     BOOST_CHECK_EQUAL(derSig + "80 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "80")) << vchPubKey, true));
-    BOOST_CHECK_EQUAL(derSig + "[ALL] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "41")) << vchPubKey, true));					// Maza: Replay attack protection
-    BOOST_CHECK_EQUAL(derSig + "[NONE] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "42")) << vchPubKey, true));					// Maza: Replay attack protection
-    BOOST_CHECK_EQUAL(derSig + "[SINGLE] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "43")) << vchPubKey, true));					// Maza: Replay attack protection
-    BOOST_CHECK_EQUAL(derSig + "[ALL|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "C1")) << vchPubKey, true));		// Maza: Replay attack protection
-    BOOST_CHECK_EQUAL(derSig + "[NONE|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "C2")) << vchPubKey, true));		// Maza: Replay attack protection
-    BOOST_CHECK_EQUAL(derSig + "[SINGLE|ANYONECANPAY] " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "C3")) << vchPubKey, true));	// Maza: Replay attack protection
+    // ZAP recognizes the original six hash modes. A fork-id byte stays raw.
+    for (const auto& mode : std::vector<std::pair<std::string, std::string>>{
+             {"01", "ALL"}, {"02", "NONE"}, {"03", "SINGLE"},
+             {"81", "ALL|ANYONECANPAY"}, {"82", "NONE|ANYONECANPAY"}, {"83", "SINGLE|ANYONECANPAY"}}) {
+        const CScript script = CScript() << ParseHex(derSig + mode.first) << vchPubKey;
+        BOOST_CHECK_EQUAL(derSig + "[" + mode.second + "] " + pubKey, ScriptToAsmStr(script, true));
+    }
+    for (const char* byte : {"41", "42", "43", "c1", "c2", "c3"}) {
+        const CScript script = CScript() << ParseHex(derSig + byte) << vchPubKey;
+        BOOST_CHECK_EQUAL(derSig + byte + " " + pubKey, ScriptToAsmStr(script, true));
+    }
 
     BOOST_CHECK_EQUAL(derSig + "00 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "00")) << vchPubKey));
     BOOST_CHECK_EQUAL(derSig + "80 " + pubKey, ScriptToAsmStr(CScript() << ToByteVector(ParseHex(derSig + "80")) << vchPubKey));

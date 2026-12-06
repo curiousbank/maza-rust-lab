@@ -15,7 +15,7 @@
 const uint256 HIGH_HASH = uint256S("0x0fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 
 // Maza: MinotaurX+Hive1.2: Default value for -powalgo argument
-const std::string DEFAULT_POW_TYPE = "sha256d";
+const std::string DEFAULT_POW_TYPE = "minotaurx";
 
 // Maza: MinotaurX+Hive1.2: Pow type names
 const std::string POW_TYPE_NAMES[] = {
@@ -99,23 +99,17 @@ public:
 
     // Maza: Hive: Check if this block is hivemined
     bool IsHiveMined(const Consensus::Params& consensusParams) const {
-        return (nNonce == consensusParams.hiveNonceMarker);
+        return !consensusParams.pqRegtest && nNonce == consensusParams.hiveNonceMarker;
     }
 
     // Maza: MinotaurX+Hive1.2: Get pow type from version bits
     POW_TYPE GetPoWType() const {
-        return (POW_TYPE)((nVersion >> 16) & 0xFF);
+        return POW_TYPE_MINOTAURX;
     }
 
     // Maza: MinotaurX+Hive1.2: Get pow type name
     std::string GetPoWTypeName() const {
-        if (nVersion >= 0x20000000)
-            return POW_TYPE_NAMES[0];
-
-        POW_TYPE pt = GetPoWType();
-        if (pt >= NUM_BLOCK_TYPES)
-            return "unrecognised";
-        return POW_TYPE_NAMES[pt];
+        return POW_TYPE_NAMES[POW_TYPE_MINOTAURX];
     }
 };
 

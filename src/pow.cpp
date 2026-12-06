@@ -3,6 +3,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <consensus/zap.h>
 #include <pow.h>
 
 #include <arith_uint256.h>
@@ -143,6 +144,16 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
     if (!pindexLast || pindexLast->nHeight < nPastBlocks) 
         return bnPowLimit.GetCompact();
 
+    if (params.pqRegtest) {
+        uint32_t bits[24];
+        const CBlockIndex* cursor = pindexLast;
+        for (unsigned i = 0; i < 24; ++i) {
+            bits[i] = cursor->nBits;
+            if (i != 23) cursor = cursor->pprev;
+        }
+        return zap_retarget(bits, pindexLast->GetBlockTime() - cursor->GetBlockTime(),
+                            params.nPowTargetSpacing, params.powLimitSHA.begin());
+    }
     const CBlockIndex *pindex = pindexLast;
     arith_uint256 bnPastTargetAvg;
 
@@ -176,8 +187,11 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
         nActualTimespan = nTargetTimespan*3;
 
     // Retarget
-    bnNew *= nActualTimespan;
-    bnNew /= nTargetTimespan;
+    // Compute floor(target * actual / targetTime) without overflowing the
+    // 256-bit intermediate at the CPU network's easy initial difficulty.
+    const arith_uint256 q = bnPastTargetAvg / nTargetTimespan;
+    const arith_uint256 r = bnPastTargetAvg - q * nTargetTimespan;
+    bnNew = q * nActualTimespan + (r * nActualTimespan) / nTargetTimespan;
 
     if (bnNew > bnPowLimit) {
         bnNew = bnPowLimit;
@@ -278,6 +292,8 @@ unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nF
 
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params& params)
 {
+    if (params.pqRegtest)
+        return zap_valid_work(hash.begin(), nBits, params.powLimitSHA.begin());
     bool fNegative;
     bool fOverflow;
     arith_uint256 bnTarget;

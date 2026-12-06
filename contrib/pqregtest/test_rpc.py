@@ -1,9 +1,59 @@
 """Compatibility checks for the single-request Core JSON-RPC client."""
+import fcntl
 import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from rpc import LocalRPC, RpcError
+import cpu
+import farm
+from rpc import LocalRPC, RESEARCH_CHAIN, RpcError, chain_directory
+
+
+class ChainDirectoryTest(unittest.TestCase):
+    def test_independent_clients_contend_for_the_same_network_lock(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = Path(root) / RESEARCH_CHAIN
+            directory.mkdir(mode=0o700)
+            with chain_directory(root) as first, chain_directory(root) as second:
+                self.assertTrue(os.path.samestat(os.fstat(first), directory.stat()))
+                fcntl.flock(first, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with chain_directory(root) as reopened:
+                fcntl.flock(reopened, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_farm_and_cli_coordinate_only_while_mining(self):
+        with tempfile.TemporaryDirectory() as root:
+            managed, external = (Path(root) / name for name in ("managed", "external"))
+            for directory in (managed, external):
+                directory.mkdir(mode=0o700)
+                (directory / RESEARCH_CHAIN).mkdir(mode=0o700)
+            for use_external in (False, True):
+                primary = LocalRPC(external, 1) if use_external else None
+                panel_farm = farm.Farm(Path(sys.executable), Path(root), primary)
+                panel_farm.nodes = [LocalRPC(managed, 1)]
+                selected = panel_farm.primary.data
+                argv = ["cpu.py", "mine", "--datadir", str(selected), "--reward", "fixture"]
+                for reward in (None, "fixture"):
+                    with self.subTest(external=use_external, reward=reward), \
+                         patch.object(sys, "argv", argv), patch.object(LocalRPC, "verify_chain"), \
+                         patch.object(cpu, "mine", return_value={}) as mine, patch("builtins.print"), \
+                         patch.object(farm.curses, "curs_set"), patch.object(farm, "show_nodes", side_effect=lambda *_: cpu.main()):
+                        args = SimpleNamespace(nodes=1, reward=reward)
+                        if reward:
+                            with self.assertRaises(BlockingIOError):
+                                farm.panel(Mock(), panel_farm, args)
+                            mine.assert_not_called()
+                        else:
+                            farm.panel(Mock(), panel_farm, args)
+                            mine.assert_called_once()
+                        with cpu.mining_lock(selected):
+                            pass
 
 
 class LocalReplyTest(unittest.TestCase):

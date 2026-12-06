@@ -54,7 +54,7 @@ extern void TxToJSON(const CTransaction& tx, const uint256 hashBlock, UniValue& 
  */
 // Maza: Hive: Optional getHiveDifficulty param
 // Maza: MinotaurX+Hive1.2: Add powType param
-double GetDifficulty(const CChain& chain, const CBlockIndex* blockindex, bool getHiveDifficulty = false, POW_TYPE powType = POW_TYPE_SHA256)
+double GetDifficulty(const CChain& chain, const CBlockIndex* blockindex, bool getHiveDifficulty = false, POW_TYPE powType = POW_TYPE_MINOTAURX)
 {
     if (blockindex == nullptr)
     {
@@ -64,32 +64,7 @@ double GetDifficulty(const CChain& chain, const CBlockIndex* blockindex, bool ge
             blockindex = chain.Tip();
     }
 
-    const Consensus::Params& consensusParams = Params().GetConsensus();
-
-    // Maza: Hive: If tip is PoW and we want hivemined, step back until we find a Hive block
-    // Maza: Hive 1.1: Allow there to be multiple hive blocks in the way
-    if (getHiveDifficulty) {
-        while (!blockindex->GetBlockHeader().IsHiveMined(consensusParams)) {
-            if (!blockindex->pprev || blockindex->nHeight < consensusParams.minHiveCheckBlock) {   // Ran out of blocks without finding a Hive block? Return min target
-                LogPrint(BCLog::HIVE, "GetDifficulty: No hivemined blocks found in history\n");
-                return 1.0;
-            }
-
-            blockindex = blockindex->pprev;
-        }
-    } else {
-        // Maza: MinotaurX+Hive1.2: Skip over incorrect powTypes
-        
-        while (blockindex->GetBlockHeader().IsHiveMined(consensusParams) || blockindex->GetBlockHeader().GetPoWType() != powType) {
-            assert (blockindex->pprev);
-            blockindex = blockindex->pprev;
-            if (!IsMinotaurXEnabled(blockindex, consensusParams)) {
-                return 0;
-            }
-        }
-        
-    }
-    
+    if (getHiveDifficulty || powType != POW_TYPE_MINOTAURX) return 0;
 
     int nShift = (blockindex->nBits >> 24) & 0xff;
     double dDiff =
@@ -142,9 +117,7 @@ UniValue blockheaderToJSON(const CBlockIndex* blockindex)
     result.push_back(Pair("nonce", (uint64_t)blockindex->nNonce));
     result.push_back(Pair("bits", strprintf("%08x", blockindex->nBits)));
     result.push_back(Pair("difficulty", GetDifficulty(blockindex)));
-    if (IsMinotaurXEnabled(blockindex, consensusParams))
-        result.push_back(Pair("minotaurxdifficulty", GetDifficulty(blockindex, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
-    result.push_back(Pair("hivedifficulty", GetDifficulty(blockindex, true)));  // Maza: Hive
+    result.push_back(Pair("minotaurxdifficulty", GetDifficulty(blockindex, false, POW_TYPE_MINOTAURX)));
     result.push_back(Pair("chainwork", blockindex->nChainWork.GetHex()));
 
     if (blockindex->pprev)
@@ -197,10 +170,7 @@ UniValue blockToJSON(const CBlock& block, const CBlockIndex* blockindex, bool tx
     result.push_back(Pair("nonce", (uint64_t)block.nNonce));
     result.push_back(Pair("bits", strprintf("%08x", block.nBits)));
     result.push_back(Pair("difficulty", GetDifficulty(blockindex)));
-    if (IsMinotaurXEnabled(blockindex, consensusParams)) {
-        result.push_back(Pair("minotaurxdifficulty", GetDifficulty(blockindex, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
-    }
-    result.push_back(Pair("hivedifficulty", GetDifficulty(blockindex, true)));  // Maza: Hive
+    result.push_back(Pair("minotaurxdifficulty", GetDifficulty(blockindex, false, POW_TYPE_MINOTAURX)));
     result.push_back(Pair("chainwork", blockindex->nChainWork.GetHex()));
 
     if (blockindex->pprev)
@@ -400,7 +370,7 @@ UniValue getdifficulty(const JSONRPCRequest& request)
             "getdifficulty ( powalgo )\n"
             "\nReturns the proof-of-work difficulty as a multiple of the minimum difficulty.\n"
             "\nArguments:\n"
-            "1. \"powalgo\":\"xxxx\"     (string, optional) This can be set to \"sha256d\" or \"minotaurx\". If omitted, wallet's default is assumed (-powalgo conf option)\n"  // Maza: MinotaurX+Hive1.2
+            "1. \"powalgo\":\"xxxx\"     (string, optional) Use \"minotaurx\" (the default on this CPU network)\n"  // Maza: MinotaurX+Hive1.2
             "\nResult:\n"
             "n.nnn       (numeric) the proof-of-work difficulty as a multiple of the minimum difficulty.\n"
             "\nExamples:\n"
@@ -424,8 +394,8 @@ UniValue getdifficulty(const JSONRPCRequest& request)
     if (!algoFound)
         throw JSONRPCError(RPC_INVALID_PARAMETER, "Invalid pow algorithm requested");
 
-    if (!IsMinotaurXEnabled(chainActive.Tip(), Params().GetConsensus()) && powType != POW_TYPE_SHA256)
-        throw JSONRPCError(RPC_INVALID_PARAMETER, "Non sha256d algo requested but minotaurx not enabled");
+    if (powType != POW_TYPE_MINOTAURX)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "CPU network requires minotaurx");
 
     LOCK(cs_main);
     return GetDifficulty(nullptr, false, powType);
@@ -1267,7 +1237,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
             "  \"headers\": xxxxxx,            (numeric) the current number of headers we have validated\n"
             "  \"bestblockhash\": \"...\",       (string) the hash of the currently best block\n"
             "  \"difficulty\": xxxxxx,         (numeric) the current difficulty for sha256d\n"
-            "  \"minotaurxdifficulty\": xxxxx, (numeric) the current difficulty for minotaurx once activated\n"  // Maza: MinotaurX+Hive1.2
+            "  \"minotaurxdifficulty\": xxxxx, (numeric) the current MinotaurX difficulty\n"  // Maza: MinotaurX+Hive1.2
             "  \"mediantime\": xxxxxx,         (numeric) median time for the current best block\n"
             "  \"verificationprogress\": xxxx, (numeric) estimate of verification progress [0..1]\n"
             "  \"initialblockdownload\": xxxx, (bool) (debug information) estimate of whether this node is in Initial Block Download mode.\n"
@@ -1317,8 +1287,7 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
     obj.push_back(Pair("headers",               pindexBestHeader ? pindexBestHeader->nHeight : -1));
     obj.push_back(Pair("bestblockhash",         chainActive.Tip()->GetBlockHash().GetHex()));
     obj.push_back(Pair("difficulty",            (double)GetDifficulty()));
-    if (IsMinotaurXEnabled(chainActive.Tip(), Params().GetConsensus()))
-        obj.push_back(Pair("minotaurxdifficulty", GetDifficulty(nullptr, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
+    obj.push_back(Pair("minotaurxdifficulty", GetDifficulty(nullptr, false, POW_TYPE_MINOTAURX)));    // Maza: MinotaurX+Hive1.2
     obj.push_back(Pair("mediantime",            (int64_t)chainActive.Tip()->GetMedianTimePast()));
     obj.push_back(Pair("verificationprogress",  GuessVerificationProgress(Params().TxData(), chainActive.Tip())));
     obj.push_back(Pair("initialblockdownload",  IsInitialBlockDownload()));

@@ -3,7 +3,6 @@ ACLOCAL_AMFLAGS = -I build-aux/m4
 lib_LTLIBRARIES = libsecp256k1.la
 if USE_JNI
 JNI_LIB = libsecp256k1_jni.la
-noinst_LTLIBRARIES = $(JNI_LIB)
 else
 JNI_LIB =
 endif
@@ -56,10 +55,11 @@ noinst_HEADERS += contrib/lax_der_privatekey_parsing.c
 
 if USE_EXTERNAL_ASM
 COMMON_LIB = libsecp256k1_common.la
-noinst_LTLIBRARIES = $(COMMON_LIB)
 else
 COMMON_LIB =
 endif
+
+noinst_LTLIBRARIES = $(JNI_LIB) $(COMMON_LIB) libsecp256k1_consensus.la
 
 pkgconfigdir = $(libdir)/pkgconfig
 pkgconfig_DATA = libsecp256k1.pc
@@ -73,6 +73,11 @@ endif
 libsecp256k1_la_SOURCES = src/secp256k1.c
 libsecp256k1_la_CPPFLAGS = -DSECP256K1_BUILD -I$(top_srcdir)/include -I$(top_srcdir)/src $(SECP_INCLUDES)
 libsecp256k1_la_LIBADD = $(JNI_LIB) $(SECP_LIBS) $(COMMON_LIB)
+
+# Reuse the same compiled objects in the parent's installed consensus archive.
+libsecp256k1_consensus_la_SOURCES =
+libsecp256k1_consensus_la_LIBADD = $(libsecp256k1_la_OBJECTS) $(SECP_LIBS) $(COMMON_LIB)
+libsecp256k1_consensus_la_LINK = $(LINK)
 
 libsecp256k1_jni_la_SOURCES  = src/java/org_bitcoin_NativeSecp256k1.c src/java/org_bitcoin_Secp256k1Context.c
 libsecp256k1_jni_la_CPPFLAGS = -DSECP256K1_BUILD $(JNI_INCLUDES)

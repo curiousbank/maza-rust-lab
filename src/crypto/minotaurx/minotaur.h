@@ -143,13 +143,14 @@ uint512 GetHash(uint512 inputHash, TortureGarden *garden, unsigned int algo, yes
             sph_whirlpool_close(&garden->context_whirlpool, static_cast<void*>(&outputHash));
             break;
         // NB: The CPU-hard gate must be case MINOTAUR_ALGO_COUNT.
-        case 16:
-            if (local == NULL)  // Self-manage storage on current thread
-                yespower_tls(inputHash.begin(), 64, &yespower_params, (yespower_binary_t*)outputHash.begin());
-            else                // Use provided thread-local storage
-                yespower(local, inputHash.begin(), 64, &yespower_params, (yespower_binary_t*)outputHash.begin());
-
+        case 16: {
+            auto* output = reinterpret_cast<yespower_binary_t*>(outputHash.begin());
+            const int error = local
+                ? yespower(local, inputHash.begin(), 64, &yespower_params, output)
+                : yespower_tls(inputHash.begin(), 64, &yespower_params, output);
+            if (error != 0) throw std::runtime_error("MinotaurX workspace unavailable");
             break;
+        }
         default:
             assert(false);
             break;
