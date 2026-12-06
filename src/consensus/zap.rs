@@ -7,6 +7,7 @@ mod merkle;
 mod partial_merkle;
 mod script;
 mod utxo_codec;
+mod transaction_wire;
 
 use core::cmp::Ordering;
 use core::ffi::c_void;
