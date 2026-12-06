@@ -68,3 +68,21 @@ The checker recomputes the block and transaction IDs, transaction and witness Me
 ## Security scope
 
 ZAP’s native witness-v2 wallet profiles use ML-DSA-44, ML-DSA-65 or ML-DSA-87. Legacy output types remain available. Tor v3 authenticates its service identity using Ed25519. Rust handles the node entry point and CPU consensus rules while the MAZA-derived native code still handles storage, transport and script validation. These components have distinct security properties. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Tor v3 address specification](https://spec.torproject.org/rend-spec/encoding-onion-addresses.html)
+
+## Replicate ciphertext by its signed digest
+
+The existing handoff output contains a 32-byte SHA-256 digest of the encrypted instruction. Given the hex of that output’s script, the Rust reader can derive the raw IPFS content ID entirely offline:
+
+```sh
+maza-record cid "$PBS1_SCRIPT_HEX"
+```
+
+It encodes CIDv1 with the raw codec and SHA2-256 multihash. It accepts a canonical PBS1 script. The caller is responsible for verifying that the script belongs to the confirmed owner-signed handoff and that the fetched bytes match the digest before decrypting. Encoding a CID alone never authenticates a transaction, records a pin, or guarantees retrieval. Re-encrypting the same instruction produces different ciphertext and a different CID.
+
+In the [public isolated example](https://maza.cash/examples/zap-handoff#extra-transfer), the Extra transfer’s ciphertext is 2,174 bytes. Its signed marker script is 38 bytes, including the 32-byte digest. Its raw CID is `bafkreidaitwk4ayhhosvlin7g5vnusxo3rqazdzzen5zrxn4vchsyzteji`. Across the four events, the ciphertext totaled 8,590 bytes. Two independent offline Kubo repositories produced the same CIDs as the Rust reader. Every envelope was recovered from the second store after removal from the first, and a one-byte change to any envelope failed the digest check.
+
+The current PB-ASSET/1 reader requires a separately confirmed inscription transaction. An optional next version could put only the signed handoff and its existing commitment on chain, then retain the encrypted object on independently operated storage nodes. In this example it would omit four inscription transactions totaling 30,126 serialized bytes, including their signatures. The four ownership transfers and their signatures would still occupy block space. This estimate applies to these fixtures. Existing blocks retain their original size.
+
+Storage nodes need only the ciphertext. Mining nodes need only a **public receiving address** to collect a block reward. The owner's private signing key belongs in a separate encrypted keystore with owner-controlled recovery. Neither role needs a copy of another operator's wallet database. A future off-chain reader should verify multiple replicas before accepting a handoff and explicitly report when an object is unavailable. A digest proves integrity when data is retrieved. Availability over time requires retention and retrieval checks.
+
+[CID specification](https://specs.ipfs.tech/cid/) · [IPFS pinning and persistence](https://docs.ipfs.tech/concepts/persistence/)

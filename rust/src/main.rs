@@ -75,12 +75,44 @@ fn hex(bytes: &[u8]) -> String {
     result
 }
 
+/// A PBS1 digest already hashes the entire ciphertext. Wrap it in the raw
+/// CIDv1 prefix and encode with unpadded, lowercase RFC 4648 base32.
+fn raw_cid(digest: &[u8; 32]) -> String {
+    let alphabet = b"abcdefghijklmnopqrstuvwxyz234567";
+    let mut cid = String::from("b");
+    let mut buffer = 0u16;
+    let mut bits = 0;
+    // CIDv1, raw codec, SHA2-256, 32-byte digest.
+    for byte in [1, 0x55, 0x12, 32].into_iter().chain(digest.iter().copied()) {
+        buffer = (buffer << 8) | u16::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            cid.push(alphabet[usize::from(buffer >> bits)] as char);
+            buffer &= (1 << bits) - 1;
+        }
+    }
+    if bits > 0 {
+        cid.push(alphabet[usize::from(buffer << (5 - bits))] as char);
+    }
+    cid
+}
+
 fn run() -> Result<(), &'static str> {
+    const USAGE: &str = "usage: maza-record [cid] SCRIPT_HEX";
     let mut args = env::args_os().skip(1);
-    let arg = args.next().ok_or("usage: maza-record SCRIPT_HEX")?;
-    if args.next().is_some() { return Err("usage: maza-record SCRIPT_HEX"); }
+    let first = args.next().ok_or(USAGE)?;
+    let want_cid = first == "cid";
+    let arg = if want_cid { args.next().ok_or(USAGE)? } else { first };
+    if args.next().is_some() { return Err(USAGE); }
     let script = parse_hex(arg.to_str().ok_or("expected ASCII hex")?)?;
-    match decode(&script)? {
+    let record = decode(&script)?;
+    if want_cid {
+        let Record::Signal(digest) = record else { return Err("expected a PBS1 ciphertext commitment"); };
+        println!("{}", raw_cid(digest));
+        return Ok(());
+    }
+    match record {
         Record::Signal(digest) => println!("pinball-signal\t{}", hex(digest)),
         Record::Sealed(bytes) => println!("sealed\t{}", hex(bytes)),
         Record::Message(text) => println!("message\t{}", hex(text.as_bytes())),
