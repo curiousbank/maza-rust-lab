@@ -47,49 +47,54 @@ struct TransactionReader {
         }
     }
 
-    static bool Read(void* ctx, uint8_t* out, size_t size) {
-        return Run(ctx, [&](TransactionReader& r) { r.read(r.stream, reinterpret_cast<char*>(out), size); });
-    }
-
-    static bool Input(void* ctx, const uint8_t* hash, uint32_t index, size_t length) {
-        return Run(ctx, [&](TransactionReader& r) {
-            r.tx.vin.emplace_back();
-            auto& input = r.tx.vin.back();
-            std::copy_n(hash, 32, input.prevout.hash.begin());
-            input.prevout.n = index;
-            r.ReadBytes(input.scriptSig, length);
-            uint8_t sequence[4];
-            r.read(r.stream, reinterpret_cast<char*>(sequence), sizeof(sequence));
-            input.nSequence = ReadLE32(sequence);
-        });
-    }
-
-    static bool Output(void* ctx, int64_t value, size_t length) {
-        return Run(ctx, [&](TransactionReader& r) {
-            r.tx.vout.emplace_back();
-            auto& output = r.tx.vout.back();
-            output.nValue = value;
-            r.ReadBytes(output.scriptPubKey, length);
-        });
-    }
-
-    static bool Witness(void* ctx, size_t input, size_t length) {
-        return Run(ctx, [&](TransactionReader& r) {
-            auto& stack = r.tx.vin.at(input).scriptWitness.stack;
-            stack.emplace_back();
-            r.ReadBytes(stack.back(), length);
-        });
-    }
 };
+
+extern "C" {
+static bool ReadTxBytes(void* ctx, uint8_t* out, size_t size) {
+    return TransactionReader::Run(ctx, [&](TransactionReader& r) { r.read(r.stream, reinterpret_cast<char*>(out), size); });
+}
+
+static bool ReadTxInput(void* ctx, const uint8_t* hash, uint32_t index, size_t length) {
+    return TransactionReader::Run(ctx, [&](TransactionReader& r) {
+        r.tx.vin.emplace_back();
+        auto& input = r.tx.vin.back();
+        std::copy_n(hash, 32, input.prevout.hash.begin());
+        input.prevout.n = index;
+        r.ReadBytes(input.scriptSig, length);
+        uint8_t sequence[4];
+        r.read(r.stream, reinterpret_cast<char*>(sequence), sizeof(sequence));
+        input.nSequence = ReadLE32(sequence);
+    });
+}
+
+static bool ReadTxOutput(void* ctx, int64_t value, size_t length) {
+    return TransactionReader::Run(ctx, [&](TransactionReader& r) {
+        r.tx.vout.emplace_back();
+        auto& output = r.tx.vout.back();
+        output.nValue = value;
+        r.ReadBytes(output.scriptPubKey, length);
+    });
+}
+
+static bool ReadTxWitness(void* ctx, size_t input, size_t length) {
+    return TransactionReader::Run(ctx, [&](TransactionReader& r) {
+        auto& stack = r.tx.vin.at(input).scriptWitness.stack;
+        stack.emplace_back();
+        r.ReadBytes(stack.back(), length);
+    });
+}
+} // extern "C"
 } // namespace
 
 void ReadTransactionBody(CMutableTransaction& tx, bool allow_witness, void* stream, TransactionReadBytes read)
 {
     TransactionReader reader{tx, stream, read, {}};
-    const ZapTxReader io{&reader, TransactionReader::Read, TransactionReader::Input,
-                        TransactionReader::Output, TransactionReader::Witness};
-    switch (zap_read_transaction(&io, allow_witness, MAX_SIZE, &tx.nLockTime)) {
-    case ZapTxReadError::Ok: return;
+    const ZapTxReader io{&reader, ReadTxBytes, ReadTxInput, ReadTxOutput, ReadTxWitness};
+    uint32_t locktime = 0;
+    switch (zap_read_transaction(&io, allow_witness, MAX_SIZE, &locktime)) {
+    case ZapTxReadError::Ok:
+        tx.nLockTime = locktime;
+        return;
     case ZapTxReadError::Stream: std::rethrow_exception(reader.error);
     case ZapTxReadError::NoncanonicalSize: throw std::ios_base::failure("non-canonical ReadCompactSize()");
     case ZapTxReadError::SizeLimit: throw std::ios_base::failure("ReadCompactSize(): size too large");
