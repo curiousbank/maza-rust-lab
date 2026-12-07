@@ -6,7 +6,16 @@
 
 This repository runs an independent MAZA-derived ledger using disposable test coins. Start it with `-zapcpu` and a dedicated data directory. Its genesis is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. Wallet addresses begin with `zapcpu1`. The default loopback RPC port is 31443, and the optional Tor v3 P2P port is 31444. Supply has no peg or redemption against MAZA. Every block uses MinotaurX CPU proof of work. The target interval is two minutes.
 
-[Inspect the encrypted Thing and Extra example](https://maza.cash/examples/zap-handoff). The explorer shows actual witness-signed transactions mined on an isolated ZAP node and provides the raw blocks. The registration and transfer code runs in the research wallet and Pinball reference reader.
+## What we’re building on ZAP
+
+Quantum Pinball is a MAZA-derived CPU chain for Pinball’s THING and EXTRA economies. A transaction carries the units to a holder’s **quiver**. Pinball identifies the asset from its issuance record and the specific transaction output. A separate encrypted inscription can carry terms that the designated Pinball inbox can read.
+
+- **Minted on ZAP.** A new economy can choose one payu as its smallest ownership unit. One ZAP contains 100,000,000 payus. This gives a native asset 1,000 transfer steps in the space of one whole legacy PB-1 anchor. A unique THING or EXTRA can still change hands as a single item.
+- **Reminted from MAZA.** A holder’s EXTRAs under the same THING share one quiver. Each purchase records the EXTRA’s rate in parent THING units. At three legacy anchors per EXTRA, two EXTRAs correspond to 0.00006 MAZA in the quiver, or 6,000 payus at the same scale. A later catalog price does not change that receipt. Fractional PB-18 records retain their original precision for reconciliation.
+- **Verified in the lab.** In [test block 103](https://maza.cash/examples/zap-handoff#one-payu), an owner sent one payu and got 999 back. A separate signer paid the miner. The [encrypted THING and EXTRA examples](https://maza.cash/examples/zap-handoff#thing-transfer) show whole-item ownership transfers.
+- **Before public issuance.** The planned shared-history fork uses MAZA256 through block 4,510,630. Work remaining includes checking its unspent outputs, proving each member’s allocation once, and validating relay and fee sponsorship for one-payu transfers. The target is a free remint for the member. Public ZAP-native issuance and spendable remints have not launched.
+
+[Trace the inputs, quivers and encrypted message](doc/pinball-assets.md#follow-one-payu-into-a-quiver) · [Pinball ZAP wallet](https://313.cash/wallet/zap)
 
 **Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). [Live chain readings](https://maza.cash/) · [Run a node, mine, or open the ↑/↓ farm panel](doc/cpu.md).
 

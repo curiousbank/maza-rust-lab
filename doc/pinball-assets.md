@@ -4,9 +4,15 @@ ZAP can record the same 36-byte public commitment as a hybrid Pinball Signal. Th
 
 ## Follow one payu into a quiver
 
-In the ZAP quantity example **one unit in a named economy equals one payu**. A quiver is the address holding a member's units for an asset. To trace the units, start at the asset's registered transaction and output number. The address alone is ambiguous because it can receive several outputs. Payus have integer values and no individual serial numbers.
+In the ZAP quantity example **one unit in a named economy equals one payu**. A quiver is a member’s address for a parent THING economy. All that member’s EXTRAs under the THING share the quiver. To trace the units, start at the asset's registered transaction and output number. The address alone is ambiguous because it can receive several outputs. Payus have integer values and no individual serial numbers.
 
 Pinball's original MAZA scale uses 100,000 anchor units per coin. A coin has 100,000,000 payus, so one whole legacy anchor maps to 1,000 ZAP units and 100,000 anchors map to 100,000,000 ZAP units. The conversion changes the denomination. It adds no coin value. A unique deed can still have exactly one owner even when an economy has many spendable units. Existing PB-18 assets have a separate 18-decimal application ledger. Preserve amounts below one payu for reconciliation rather than rounding them into chain units.
+
+### Native units and the legacy rate
+
+A newly minted ZAP economy can start directly in whole payus. A 1,000-payu lot can represent 1,000 independently transferable units when the issuer defines one unit as one payu. Pinball binds the funded output to the economy. Splitting it preserves the sum. ZAP cannot divide a payu further on chain.
+
+For a legacy PB-1 EXTRA, the historical purchase stored the number of THING anchor units per item. The original quiver amount is the item quantity × that rate ÷ 100,000 in MAZA. Its exact equivalent in one-payu units is quantity × that rate × 1,000. For example, two EXTRAs bought at three anchors each correspond to 6,000 payus. A second EXTRA bought at five anchors would send 5,000 payus per item to the same quiver. Match each recorded transaction to its output and trace it through subsequent spends before deciding how many units a member can remint. A shared address balance, current price or historical receipt alone cannot establish this.
 
 The [one-payu receipt](https://maza.cash/examples/zap-handoff#one-payu) comes from a disposable ZAP node. The issuer designated output 0 of the allocation in block 102 as the 1,000-unit lot. Block 103 recorded the following spend.
 
