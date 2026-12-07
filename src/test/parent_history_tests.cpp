@@ -118,6 +118,14 @@ BOOST_AUTO_TEST_CASE(proposed_child_signing_domain)
 
 BOOST_AUTO_TEST_SUITE_END()
 
+// A supply total may exceed the per-transaction MoneyRange limit.
+// Keep every payu when comparing gettxoutsetinfo with a decimal reference.
+static bool ParseLedgerTotal(const UniValue& value, CAmount& payus)
+{
+    return (value.isNum() || value.isStr()) &&
+           ParseFixedPoint(value.getValStr(), 8, &payus) && payus >= 0;
+}
+
 static void ReplayParentCheckpoint(const char* path, const char* result, bool requireCutoff)
 {
     if (!path && !result) {
@@ -167,7 +175,10 @@ static void ReplayParentCheckpoint(const char* path, const char* result, bool re
     const auto stats = tableRPC["gettxoutsetinfo"]->actor(JSONRPCRequest());
     BOOST_CHECK_EQUAL(stats["transactions"].get_int64(), expected["transactions"].get_int64());
     BOOST_CHECK_EQUAL(stats["txouts"].get_int64(), expected["txouts"].get_int64());
-    BOOST_CHECK_EQUAL(AmountFromValue(stats["total_amount"]), AmountFromValue(expected["total_amount"]));
+    CAmount actualTotal, expectedTotal;
+    BOOST_REQUIRE(ParseLedgerTotal(stats["total_amount"], actualTotal));
+    BOOST_REQUIRE(ParseLedgerTotal(expected["total_amount"], expectedTotal));
+    BOOST_CHECK_EQUAL(actualTotal, expectedTotal);
     BOOST_CHECK_EQUAL(stats["hash_serialized_2"].get_str(), expected["hash_serialized_2"].get_str());
     BOOST_REQUIRE(CVerifyDB().VerifyDB(Params(), pcoinsTip.get(), 4, 0));
     if (cutoff.height == 100100 && chainActive.Height() == cutoff.height) {
@@ -225,6 +236,20 @@ BOOST_AUTO_TEST_CASE(replay_reference_checkpoint)
 BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_FIXTURE_TEST_SUITE(parent_fork_tests, SelectedParentFixture)
+
+BOOST_AUTO_TEST_CASE(exact_aggregate_total)
+{
+    CAmount total;
+    BOOST_REQUIRE(ParseLedgerTotal(UniValue(UniValue::VNUM, "2409805818.74998776"), total));
+    BOOST_CHECK_EQUAL(total, 240980581874998776LL);
+    BOOST_CHECK(!MoneyRange(total));
+    BOOST_REQUIRE(ParseLedgerTotal(UniValue("2409805818.74998777"), total));
+    BOOST_CHECK_EQUAL(total, 240980581874998777LL);
+    BOOST_CHECK(!ParseLedgerTotal(UniValue("-1.0"), total));
+    BOOST_CHECK(!ParseLedgerTotal(UniValue("0.000000001"), total));
+    BOOST_CHECK(!ParseLedgerTotal(UniValue("garbled"), total));
+    BOOST_CHECK(!ParseLedgerTotal(UniValue(UniValue::VNULL), total));
+}
 
 BOOST_AUTO_TEST_CASE(last_shared_and_first_independent_height)
 {

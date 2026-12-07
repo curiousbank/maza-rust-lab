@@ -96,6 +96,8 @@ ZAP_PARENT_ARCHIVE="$ARCHIVE" ZAP_PARENT_REFERENCE="$PWD/contrib/pqregtest/paren
 
 The exporter selects the branch by header ancestry. The fixture verifies the archive bytes, imports the blocks through the native validator with assume-valid disabled, compares the resulting UTXO set, and requests level-4 verification over the chain. The node's cache budget limits how much history that last check can disconnect and reconnect. To derive independent reference values, import the same archive into a fresh, offline, wallet-disabled MAZA Core 0.16.4 data directory with `-assumevalid=0` and read `gettxoutsetinfo` after the exact tip is reached. [MAZA Core 0.16.4 source](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430).
 
+Save the exact decimal returned by `gettxoutsetinfo` for `total_amount`. A JSON number copied verbatim or its original decimal string preserves all eight places. The comparison converts this network-wide total to integer payus. The per-transaction amount cap continues to apply to individual payments.
+
 To verify the selected boundary, run `build-parent/src/test/test_maza --run_test=parent_fork_tests`. Its header case uses the real adjacent MAZA blocks 4,510,630 and 4,510,631. To run the full ledger comparison, supply both `ZAP_SELECTED_ARCHIVE` and `ZAP_SELECTED_REFERENCE` in the same format as the rehearsal. The full check requires a reference with the exact selected height and hash. Without those files the unit suite checks the headers only.
 
 ## What has to pass before mining resumes
