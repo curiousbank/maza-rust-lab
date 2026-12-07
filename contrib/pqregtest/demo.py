@@ -31,13 +31,12 @@ def check(condition, message):
 class PrivateNode(LocalRPC):
     def __init__(self, binary, directory, tor_options=()):
         self.tor = bool(tor_options)
-        self.data = directory / "chain"
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            super().__init__(directory / "chain", sock.getsockname()[1], funded=False)
         self.data.mkdir(mode=0o700, exist_ok=True)
         fd = open_directory(self.data)
         os.close(fd)
-        with socket.socket() as sock:
-            sock.bind(("127.0.0.1", 0))
-            self.port = sock.getsockname()[1]
         self.args = [binary, "-zapcpu", "-datadir=" + str(self.data),
                      "-rpcport=" + str(self.port), "-assumevalid=" + GENESIS, "-listen=0", "-connect=0",
                      "-dnsseed=0", "-listenonion=0", "-upnp=0", "-par=1", "-printtoconsole=0", *tor_options]

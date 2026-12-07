@@ -154,6 +154,9 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         );
 
     nHeight = pindexPrev->nHeight + 1;
+    const auto& consensus = chainparams.GetConsensus();
+    if (chainparams.ParentImportLimit() || (consensus.IsZapNetwork() && !consensus.IsZapHeight(nHeight)))
+        throw std::runtime_error("Historical MAZA blocks must be imported and verified before mining");
 
     pblock->nVersion = ComputeBlockVersion(pindexPrev, chainparams.GetConsensus());
 
@@ -165,6 +168,8 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
     if (chainparams.MineBlocksOnDemand())
         pblock->nVersion = gArgs.GetArg("-blockversion", pblock->nVersion);
 
+    if (consensus.IsZapHeight(nHeight))
+        pblock->nVersion = Consensus::Params::ZAP_BLOCK_VERSION;
     pblock->nTime = GetAdjustedTime();
     const int64_t nMedianTimePast = pindexPrev->GetMedianTimePast();
 
@@ -200,7 +205,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         // 1 vin with empty prevout
         coinbaseTx.vin.resize(1);
         coinbaseTx.vin[0].prevout.SetNull();
-        coinbaseTx.vin[0].scriptSig = ResearchCoinbasePrefix(nHeight) << OP_0;
+        coinbaseTx.vin[0].scriptSig = MiningCoinbasePrefix(nHeight, consensus) << OP_0;
 
         // vout[0]: Hive proof
         coinbaseTx.vout.resize(2);
@@ -222,6 +227,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         pblocktemplate->vTxFees[0] = -nFees;
     } else {
         CMutableTransaction coinbaseTx;
+        if (consensus.IsZapHeight(nHeight)) coinbaseTx.SetZapDomain(consensus.zapChainId);
         coinbaseTx.vin.resize(1);
         coinbaseTx.vin[0].prevout.SetNull();
         coinbaseTx.vout.resize(1);
@@ -233,7 +239,7 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
 
         coinbaseTx.vout[0].nValue += nFees;
 
-        coinbaseTx.vin[0].scriptSig = ResearchCoinbasePrefix(nHeight) << OP_0;
+        coinbaseTx.vin[0].scriptSig = MiningCoinbasePrefix(nHeight, consensus) << OP_0;
         pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));
         pblocktemplate->vchCoinbaseCommitment = GenerateCoinbaseCommitment(*pblock, pindexPrev, chainparams.GetConsensus());
         pblocktemplate->vTxFees[0] = -nFees;
@@ -542,7 +548,7 @@ void IncrementExtraNonce(CBlock* pblock, const CBlockIndex* pindexPrev, unsigned
     ++nExtraNonce;
     unsigned int nHeight = pindexPrev->nHeight+1; // Height first in coinbase required for block.version=2
     CMutableTransaction txCoinbase(*pblock->vtx[0]);
-    txCoinbase.vin[0].scriptSig = (ResearchCoinbasePrefix(nHeight) << CScriptNum(nExtraNonce)) + COINBASE_FLAGS;
+    txCoinbase.vin[0].scriptSig = (MiningCoinbasePrefix(nHeight, Params().GetConsensus()) << CScriptNum(nExtraNonce)) + COINBASE_FLAGS;
     assert(txCoinbase.vin[0].scriptSig.size() <= 100);
 
     pblock->vtx[0] = MakeTransactionRef(std::move(txCoinbase));

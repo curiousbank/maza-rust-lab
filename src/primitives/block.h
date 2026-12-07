@@ -99,18 +99,15 @@ public:
 
     // Maza: Hive: Check if this block is hivemined
     bool IsHiveMined(const Consensus::Params& consensusParams) const {
-        return !consensusParams.pqRegtest && nNonce == consensusParams.hiveNonceMarker;
+        return !consensusParams.pqRegtest && !consensusParams.IsZapHeader(nVersion) &&
+               nNonce == consensusParams.hiveNonceMarker;
     }
 
     // Maza: MinotaurX+Hive1.2: Get pow type from version bits
-    POW_TYPE GetPoWType() const {
-        return POW_TYPE_MINOTAURX;
-    }
+    POW_TYPE GetPoWType() const;
 
     // Maza: MinotaurX+Hive1.2: Get pow type name
-    std::string GetPoWTypeName() const {
-        return POW_TYPE_NAMES[POW_TYPE_MINOTAURX];
-    }
+    std::string GetPoWTypeName() const;
 };
 
 class CBlock : public CBlockHeader

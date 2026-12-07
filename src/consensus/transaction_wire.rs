@@ -13,6 +13,7 @@ struct Reader {
     input: extern "C" fn(*mut c_void, *const u8, u32, usize) -> bool,
     output: extern "C" fn(*mut c_void, i64, usize) -> bool,
     witness: extern "C" fn(*mut c_void, usize, usize) -> bool,
+    domain: extern "C" fn(*mut c_void, *const u8, usize) -> bool,
 }
 
 #[repr(u8)]
@@ -23,6 +24,7 @@ enum Error {
     NoncanonicalSize,
     SizeLimit,
     UnknownFlags,
+    InvalidDomain,
 }
 
 fn streamed(ok: bool) -> Result<(), Error> {
@@ -52,10 +54,32 @@ impl Reader {
         }
     }
 
-    fn transaction(&self, witness: bool, limit: u32, lock: &mut u32) -> Result<(), Error> {
+    fn domain(&self) -> Result<(), Error> {
+        let mut bytes = [0u8; 102];
+        let header = self.take::<34>()?;
+        if header[0] != 1 || header[1..33].iter().all(|&b| b == 0) {
+            return Err(Error::InvalidDomain);
+        }
+        bytes[..34].copy_from_slice(&header);
+        let size = match header[33] {
+            0 => 34,
+            1 => {
+                bytes[34..].copy_from_slice(&self.take::<68>()?);
+                102
+            }
+            _ => return Err(Error::InvalidDomain),
+        };
+        streamed((self.domain)(self.context, bytes.as_ptr(), size))
+    }
+
+    fn transaction(&self, witness: bool, child_version: bool, limit: u32, lock: &mut u32) -> Result<(), Error> {
         let mut inputs = self.compact_size(limit)?;
-        let extended = inputs == 0 && witness;
+        let extended = inputs == 0 && (witness || child_version);
         let flags = if extended { self.take::<1>()?[0] } else { 0 };
+        let allowed_flags = u8::from(witness) | if child_version { 2 } else { 0 };
+        if child_version && flags & !allowed_flags != 0 {
+            return Err(Error::UnknownFlags);
+        }
         if flags != 0 {
             inputs = self.compact_size(limit)?;
         }
@@ -74,16 +98,25 @@ impl Reader {
                 streamed((self.output)(self.context, value, script_bytes))?;
             }
         }
-        if flags & 1 != 0 {
+        if witness && flags & 1 != 0 {
+            let mut any_stack = false;
             for input in 0..inputs {
-                for _ in 0..self.compact_size(limit)? {
+                let items = self.compact_size(limit)?;
+                any_stack |= items != 0;
+                for _ in 0..items {
                     let length = self.compact_size(limit)?;
                     streamed((self.witness)(self.context, input, length))?;
                 }
             }
+            if flags & 2 != 0 && child_version && !any_stack {
+                return Err(Error::InvalidDomain);
+            }
         }
-        if flags & !1 != 0 {
+        if flags & !allowed_flags != 0 {
             return Err(Error::UnknownFlags);
+        }
+        if flags & 2 != 0 {
+            self.domain()?;
         }
         *lock = u32::from_le_bytes(self.take()?);
         Ok(())
@@ -91,6 +124,6 @@ impl Reader {
 }
 
 #[no_mangle]
-extern "C" fn zap_read_transaction(io: &Reader, witness: bool, limit: u32, lock: &mut u32) -> Error {
-    io.transaction(witness, limit, lock).err().unwrap_or(Error::Ok)
+extern "C" fn zap_read_transaction(io: &Reader, witness: bool, child_version: bool, limit: u32, lock: &mut u32) -> Error {
+    io.transaction(witness, child_version, limit, lock).err().unwrap_or(Error::Ok)
 }

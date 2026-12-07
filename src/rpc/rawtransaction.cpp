@@ -6,6 +6,7 @@
 #include <base58.h>
 #include <chain.h>
 #include <coins.h>
+#include <consensus/tx_verify.h>
 #include <consensus/validation.h>
 #include <core_io.h>
 #include <init.h>
@@ -362,6 +363,8 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
     UniValue sendTo = request.params[1].get_obj();
 
     CMutableTransaction rawTx;
+    const auto& consensus = Params().GetConsensus();
+    if (consensus.IsZapNetwork()) rawTx.SetZapDomain(consensus.zapChainId);
 
     if (!request.params[2].isNull()) {
         int64_t nLockTime = request.params[2].get_int64();
@@ -420,7 +423,7 @@ UniValue createrawtransaction(const JSONRPCRequest& request)
             CTxOut out(0, CScript() << OP_RETURN << data);
             rawTx.vout.push_back(out);
         } else {
-            CTxDestination destination = DecodeDestination(name_);
+            CTxDestination destination = DecodePaymentDestination(name_);
             if (!IsValidDestination(destination)) {
                 throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, std::string("Invalid Maza address: ") + name_);
             }
@@ -904,6 +907,9 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
         throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "TX decode failed");
 
     // Fetch previous transactions (inputs):
+    const auto& consensus = Params().GetConsensus();
+    if (!CTransaction(mtx).HasExpectedDomain(consensus, consensus.zapParentHeight + 1))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "Transaction belongs to a different chain");
     CCoinsView viewDummy;
     CCoinsViewCache view(&viewDummy);
     {
@@ -979,11 +985,16 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
                 }
                 Coin newcoin;
                 newcoin.out.scriptPubKey = scriptPubKey;
-                newcoin.out.nValue = 0;
+                const bool funded = consensus.IsZapNetwork();
+                if (funded && coin.IsSpent() && !prevOut.exists("amount"))
+                    throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "ZAP signing requires the previous output amount");
+                newcoin.out.nValue = funded && !coin.IsSpent() ? coin.out.nValue : 0;
                 if (prevOut.exists("amount")) {
                     newcoin.out.nValue = AmountFromValue(find_value(prevOut, "amount"));
+                    if (funded && !coin.IsSpent() && coin.out.nValue != newcoin.out.nValue)
+                        throw JSONRPCError(RPC_DESERIALIZATION_ERROR, "Previous output amount differs from the node");
                 }
-                newcoin.nHeight = 1;
+                newcoin.nHeight = funded ? (coin.IsSpent() ? MEMPOOL_HEIGHT : coin.nHeight) : 1;
                 view.AddCoin(out, std::move(newcoin), true);
             }
 
@@ -1066,7 +1077,9 @@ UniValue signrawtransaction(const JSONRPCRequest& request)
         UpdateTransaction(mtx, i, sigdata);
 
         ScriptError serror = SCRIPT_ERR_OK;
-        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, STANDARD_SCRIPT_VERIFY_FLAGS, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
+        const unsigned int flags = CoinSpendFlags(STANDARD_SCRIPT_VERIFY_FLAGS | (consensus.IsZapNetwork() ? SCRIPT_VERIFY_PQREGTEST : 0),
+                                                coin.nHeight, consensus.zapParentHeight);
+        if (!VerifyScript(txin.scriptSig, prevPubKey, &txin.scriptWitness, flags, TransactionSignatureChecker(&txConst, i, amount), &serror)) {
             if (serror == SCRIPT_ERR_INVALID_STACK_OPERATION) {
                 // Unable to sign input and verification failed (possible attempt to partially sign).
                 TxInErrorToJSON(txin, vErrors, "Unable to sign input, invalid stack size (possibly missing key)");

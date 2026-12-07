@@ -745,7 +745,7 @@ bool AppInitServers()
 // Parameter interaction based on rules
 void InitParameterInteraction()
 {
-    if (Params().GetConsensus().pqRegtest) {
+    if (Params().GetConsensus().UsesZapTransport()) {
         for (const char* opt : {"-discover", "-dnsseed", "-listenonion", "-upnp", "-dns"})
             gArgs.ForceSetArg(opt, "0");
         gArgs.ForceSetArg("-listen", gArgs.GetBoolArg("-pqtor", false) ? "1" : "0");
@@ -929,9 +929,12 @@ bool AppInitParameterInteraction()
     }
 
     const bool researchTor = gArgs.GetBoolArg("-pqtor", false);
-    if ((researchTor && !chainparams.GetConsensus().pqRegtest) ||
+    if (chainparams.GetConsensus().IsZapNetwork() &&
+        (gArgs.IsArgSet("-rpccookiefile") || gArgs.IsArgSet("-pid") || gArgs.GetBoolArg("-sysperms", false)))
+        return InitError("Funded ZAP requires network-local process and authentication files with private permissions");
+    if ((researchTor && !chainparams.GetConsensus().UsesZapTransport()) ||
         (!researchTor && (gArgs.IsArgSet("-pqpeer") || gArgs.IsArgSet("-pqsocksport"))))
-        return InitError("-pqtor requires -zapcpu, and -pqpeer/-pqsocksport require -pqtor");
+        return InitError("Select a ZAP network for -pqtor, and enable -pqtor to configure onion peers");
     if (researchTor) {
         int32_t port;
         if (!ParseInt32(gArgs.GetArg("-pqsocksport", "9050"), &port) || port < 1 || port > 65535)
@@ -939,7 +942,7 @@ bool AppInitParameterInteraction()
         for (const auto& peer : gArgs.GetArgs("-pqpeer"))
             if (!IsPQOnionPeer(peer)) return InitError("Expected a bare, checksummed v3 onion peer name");
     }
-    if (chainparams.GetConsensus().pqRegtest) {
+    if (chainparams.GetConsensus().UsesZapTransport()) {
         for (const char* opt : {"-addnode", "-seednode", "-externalip", "-proxy", "-onion", "-rpcallowip", "-rpcbind", "-bind", "-whitebind", "-whitelist"})
             if (gArgs.IsArgSet(opt)) return InitError(strprintf("%s is disabled on the PQ research chain", opt));
     }
@@ -1157,7 +1160,7 @@ bool AppInitParameterInteraction()
 
     if (gArgs.IsArgSet("-vbparams")) {
         // Allow overriding version bits parameters for testing
-        if (!chainparams.MineBlocksOnDemand() || chainparams.GetConsensus().pqRegtest) {
+        if (!chainparams.MineBlocksOnDemand() || chainparams.GetConsensus().UsesZapTransport()) {
             return InitError("Version bits parameters may only be overridden on regtest.");
         }
         for (const std::string& strDeployment : gArgs.GetArgs("-vbparams")) {
@@ -1362,7 +1365,7 @@ bool AppInitMain()
     // -proxy sets a proxy for all outgoing network traffic
     // -noproxy (or -proxy=0) as well as the empty string can be used to not set a proxy, this is the default
     std::string proxyArg = gArgs.GetArg("-proxy", "");
-    if (chainparams.GetConsensus().pqRegtest && gArgs.GetBoolArg("-pqtor", false))
+    if (chainparams.GetConsensus().UsesZapTransport() && gArgs.GetBoolArg("-pqtor", false))
         proxyArg = "127.0.0.1:" + gArgs.GetArg("-pqsocksport", "9050");
     SetLimited(NET_TOR);
     if (proxyArg != "" && proxyArg != "0") {
@@ -1773,7 +1776,7 @@ bool AppInitMain()
             connOptions.m_specified_outgoing = connect;
         }
     }
-    if (chainparams.GetConsensus().pqRegtest && gArgs.GetBoolArg("-pqtor", false)) {
+    if (chainparams.GetConsensus().UsesZapTransport() && gArgs.GetBoolArg("-pqtor", false)) {
         connOptions.vBinds.push_back(LookupNumeric("127.0.0.1", GetListenPort()));
         connOptions.m_use_addrman_outgoing = false;
         connOptions.m_specified_outgoing = gArgs.GetArgs("-pqpeer");
