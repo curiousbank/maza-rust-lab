@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 from protocol import (COIN, MAX_CONTENT, MAX_ENVELOPE, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
-                      h, receiving_program, record_script, read_record, signature_context, spki_prefix)
+                      h, pb_address, receiving_program, record_script, read_record, signature_context, spki_prefix)
 from handoff import ASSET_CARRIER_MIN, verify_handoff
 from rpc import LocalRPC, RpcError, private_bytes
 from sealed import confirmed_message, read_file, seal, single_recipient
@@ -149,6 +149,9 @@ def main():
     new = sub.add_parser("new", help="create an encrypted key and print its receiving address")
     new.add_argument("--level", type=int, choices=KEY_BYTES, help="signature profile; default 65")
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
+    for command in (new, receive):
+        command.add_argument("--format", choices=("standard", "pb"),
+                             help="profile 65 shows PB in a terminal and standard spelling in a pipe by default")
     pay = sub.add_parser("spend", help="send one entire output minus an explicit fee; prints signed hex unless --submit")
     read = sub.add_parser("read", help="read public messages and inscriptions by transaction ID")
     handoff = sub.add_parser("verify-handoff", help="check a confirmed transfer from a known Pinball carrier")
@@ -245,11 +248,15 @@ def main():
     if args.cmd == "new":
         if args.level not in KEY_BYTES:
             raise ValueError("Choose profile 44, 65 or 87")
+        if args.format == "pb" and args.level != 65:
+            raise ValueError("Choose profile 65 for the compact PB address")
         new_key(args.openssl, args.key, args.level, password)
     encrypted = private_bytes(args.key, 16384)
     level, pub, addr = public_identity(args.openssl, encrypted, password)
     if args.cmd == "spend":
         print(spend_output(args, node, encrypted, password, level, pub, addr))
+    elif args.format == "pb" or (args.format is None and level == 65 and sys.stdout.isatty()):
+        print(pb_address(receiving_program(level, pub)))
     else:
         print(addr)
 

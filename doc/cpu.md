@@ -64,3 +64,5 @@ python3 contrib/pqregtest/test_network.py --daemon build-pq/src/mazad --cli buil
 ```
 
 The native tests cover issuance boundaries, proof vectors, harder targets, accumulated-work fork choice, chain separation, and restarting local validators. See [the research protocol](pqregtest.md) for signature and wallet tests.
+
+The wallet and node support the [Pinball receiving address format](pb-address.md).

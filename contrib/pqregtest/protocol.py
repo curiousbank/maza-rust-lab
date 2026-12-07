@@ -92,7 +92,37 @@ def address(program):
     return "zapcpu1" + "".join(CHARSET[x] for x in data + [(checksum >> shift) & 31 for shift in range(25, -1, -5)])
 
 
+def pb_address(program, *, test=True):
+    """PB spelling of an ML-DSA-65 payment. The key supplies the decimal digit."""
+    if len(program) != 32:
+        raise ValueError("The PB format requires the 32-byte ML-DSA-65 program")
+    prefix, domain = ("pbt", "pb-zapcpu") if test else ("pb", "pb-zap")
+    quotient, digit = divmod(program[0], 10)
+    words = [2, digit, quotient, *convertbits(program[1:], 8, 5)]
+    checksum = bech32_polymod(bech32_hrp_expand(domain) + words + [0] * 6) ^ BECH32M
+    checks = [(checksum >> shift) & 31 for shift in (25, 20, 15, 10, 5, 0)]
+    return prefix + str(digit) + "".join(CHARSET[word] for word in words[2:] + checks)
+
+
+def pb_program(text, *, test=True):
+    prefix, domain = ("pbt", "pb-zapcpu") if test else ("pb", "pb-zap")
+    if (len(text) != len(prefix) + 58 or not text.startswith(prefix)
+            or text[len(prefix)] not in "0123456789" or any(c not in CHARSET for c in text[len(prefix)+1:])):
+        raise ValueError("Invalid PB address for this network")
+    digit = int(text[len(prefix)])
+    words = [2, digit, *(CHARSET.index(c) for c in text[len(prefix)+1:])]
+    if bech32_polymod(bech32_hrp_expand(domain) + words) != BECH32M:
+        raise ValueError("Invalid PB address checksum")
+    first = 10 * words[2] + digit
+    tail = convertbits(words[3:-6], 5, 8, False)
+    if first > 255 or tail is None or len(tail) != 31:
+        raise ValueError("Invalid PB address payload")
+    return bytes([first, *tail])
+
+
 def destination(addr):
+    if addr.startswith("pbt"):
+        return b"\x52" + sized(pb_program(addr))
     if len(addr) > 90 or (addr != addr.lower() and addr != addr.upper()):
         raise ValueError("Invalid research address")
     prefix, sep, data = addr.lower().rpartition("1")

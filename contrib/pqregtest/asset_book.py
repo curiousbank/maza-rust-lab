@@ -40,7 +40,8 @@ def read_asset_book(db, member, node, identity, operations, issue_anchors, *, co
                 raise PermissionError("Registration requires a unique approved issuer outpoint")
             if terms["kind"] == "extra" and assets.get(terms["parent_id"], {}).get("kind") != "thing":
                 raise ValueError("Register the parent Thing before its Extra")
-        elif (not registered or registered["outpoint"] != previous or registered["owner"] != op["previous_owner"]
+        elif (not registered or registered["outpoint"] != previous
+              or destination(registered["owner"]) != destination(op["previous_owner"])
               or registered["kind"] != terms["kind"] or registered["parent_id"] != terms.get("parent_id")):
             raise ValueError("Transfer does not follow the registered owner and asset")
         assets[terms["asset_id"]] = {

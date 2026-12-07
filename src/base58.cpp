@@ -203,6 +203,14 @@ public:
 
 CTxDestination DecodeDestination(const std::string& str, const CChainParams& params)
 {
+    if (params.GetConsensus().pqRegtest && (params.Bech32HRP() == "zapcpu" || params.Bech32HRP() == "zap")) {
+        WitnessUnknown pb{};
+        if (zap_pb_decode(params.Bech32HRP() == "zapcpu", reinterpret_cast<const uint8_t*>(str.data()), str.size(), pb.program)) {
+            pb.version = MAZA_PQ_WITNESS_VERSION;
+            pb.length = 32;
+            return pb;
+        }
+    }
     std::vector<unsigned char> data;
     uint160 hash;
     if (DecodeBase58Check(str, data)) {
@@ -307,6 +315,20 @@ bool CBitcoinSecret::SetString(const std::string& strSecret)
 std::string EncodeDestination(const CTxDestination& dest)
 {
     return boost::apply_visitor(DestinationEncoder(Params()), dest);
+}
+
+std::string EncodePBAddress(const CTxDestination& dest)
+{
+    const auto* witness = boost::get<WitnessUnknown>(&dest);
+    const auto& hrp = Params().Bech32HRP();
+    if (!Params().GetConsensus().pqRegtest || (hrp != "zapcpu" && hrp != "zap") ||
+        !witness || witness->version != MAZA_PQ_WITNESS_VERSION || witness->length != 32)
+        return {};
+    const bool test = hrp == "zapcpu";
+    std::string result(test ? 61 : 60, '\0');
+    if (!zap_pb_encode(test, witness->program, reinterpret_cast<uint8_t*>(&result[0]), result.size()))
+        return {};
+    return result;
 }
 
 CTxDestination DecodeDestination(const std::string& str)

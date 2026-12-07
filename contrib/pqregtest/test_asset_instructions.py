@@ -43,6 +43,7 @@ def exercise(node, lab, db, args):
 
     keys = [lab / f"wallet-{i}" for i in range(3)]
     owners = [wallet("new", "--key", key) for key in keys]
+    short = [wallet("receive", "--key", key, "--format", "pb") for key in keys]
     inbox = lab / "inbox"
     subprocess.run([args.age_keygen, "-o", inbox], check=True, capture_output=True)
     public = lab / "recipient"
@@ -94,11 +95,11 @@ def exercise(node, lab, db, args):
                 duplicated = '{"action":"register",' + text[1:]
                 refused(lambda: parse_instruction(duplicated), ValueError, "Duplicate")
             postage, commitment = inscribe(terms, postage, f"{kind}-{action}.age")
-            txid = wallet("spend", *rpc_args, "--key", keys[turn], "--txid", previous, "--to", owners[turn + 1],
+            txid = wallet("spend", *rpc_args, "--key", keys[turn], "--txid", previous, "--to", short[turn + 1],
                           "--asset-handoff", commitment, "--submit")
             block = node.mine_fixture(1, owners[0])[0]
             op = dict(inscription_txid=postage, approved_json=text, previous_block=previous_block,
-                      previous_owner=owners[turn], txid=txid, block=block)
+                      previous_owner=short[turn], txid=txid, block=block)
 
             def verify(member=1, **changes):
                 return verify_asset_operation_for_member(db, member, node=node, identity=inbox, confirmations=1,
