@@ -125,7 +125,10 @@ def exercise(args, lab, origin, observer):
     file.write_bytes(bytes(range(32)))
     message = "MAZA science 🧪"
     for payer, recipient in ((44, 65), (65, 87), (87, 44)):
-        block = origin.mine_fixture(101, addresses[payer], observer)[0]
+        mined = origin.mine_fixture(101, addresses[payer], observer)
+        block = mined[0]
+        if payer == 44:
+            check_exact_payment(wallet, origin, observer, keys[payer], addresses[payer], addresses[recipient], mined[1])
         funding = origin.rpc("getblock", block, 2)["tx"][0]
         args_spend = ["spend", "--datadir", origin.data, "--rpcport", origin.port, "--txid", funding["txid"],
                       "--vout", 0, "--to", addresses[recipient], "--fee-payus", 50000]
@@ -163,6 +166,35 @@ def exercise(args, lab, origin, observer):
         check(read_record(script) == ("message", b"", b"x"*length), "record boundary mismatch")
 
     check_large_records(args, lab, wallet, origin, observer, keys[65], addresses[65], addresses[87])
+
+
+def check_exact_payment(wallet, node, observer, key, seller, buyer, block):
+    funding = node.rpc("getblock", block, 2)["tx"][0]
+    value = int(funding["vout"][0]["value"] * COIN)
+    fee = 50000
+    command = ["spend", "--key", key, "--datadir", node.data, "--rpcport", node.port,
+               "--txid", funding["txid"], "--vout", 0, "--to", buyer, "--fee-payus", fee]
+    for amount in (-1, 0, value - fee + 1):
+        wallet(*command, "--amount-payus", amount, fail=True)
+    wallet(*command, "--amount-payus", COIN, "--message", "note", fail=True)
+    whole = wallet(*command, "--amount-payus", value - fee)
+    check(len(node.rpc("decoderawtransaction", whole)["vout"]) == 1, "zero change produced an output")
+    small = node.rpc("decoderawtransaction", wallet(*command, "--amount-payus", value - fee - 1))
+    check(small["vout"][1]["value"] * COIN == 1, "one payu of change was lost to the fee")
+    raw = wallet(*command, "--amount-payus", COIN)
+    payment = node.rpc("decoderawtransaction", raw)
+    outputs = [(out["value"] * COIN, out["scriptPubKey"]["hex"]) for out in payment["vout"]]
+    check(outputs == [(COIN, destination(buyer).hex()), (value - COIN - fee, destination(seller).hex())],
+          "incorrect exact payment, change or fee")
+    check(payment["txid"] not in node.rpc("getrawmempool"), "preparing an exact payment submitted it")
+    check(node.rpc("sendrawtransaction", raw) == payment["txid"], "reviewed exact payment was not accepted")
+    check(node.rpc("sendrawtransaction", raw) == payment["txid"], "retry did not return the same transaction")
+    tip = node.mine_fixture(1, seller, observer)[0]
+    until(lambda: observer.rpc("getbestblockhash") == tip, "exact payment block synchronization")
+    for index, (amount, script) in enumerate(outputs):
+        out = observer.rpc("gettxout", payment["txid"], index)
+        check(out["value"] * COIN == amount and out["scriptPubKey"]["hex"] == script
+              and out["confirmations"] == 1, "confirmed payment or change differs")
 
 
 def check_large_records(args, lab, wallet, origin, observer, signing_key, payer, recipient):
