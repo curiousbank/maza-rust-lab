@@ -77,7 +77,8 @@ void CChainParams::UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64
 
 class CMainParams : public CChainParams {
 public:
-    CMainParams() {
+    explicit CMainParams(const ParentHistoryLimit* importLimit = nullptr) {
+        parentImportLimit = importLimit;
         strNetworkID = "main";
         consensus.nSubsidyHalvingInterval = 950000;
         consensus.BIP16Height = 1; 
@@ -491,6 +492,20 @@ void SelectParams(const std::string& network)
         throw std::runtime_error("Only the dedicated research network is supported");
     SelectBaseParams(network);
     globalChainParams = CreateChainParams(network);
+}
+
+// Only the offline native test fixture selects these rules. The daemon and CLI
+// still require the research selector and cannot start a MAZA mainnet service.
+void SelectMazaParentParamsForTest(bool rehearsal)
+{
+    static const ParentHistoryLimit rehearsalLimit{
+        100100, uint256S("0000000000001d1621c7d648171c644e9619d5a6ad9554b28faf3a6ef4041904")
+    };
+    static const ParentHistoryLimit selectedLimit{
+        4510630, uint256S("f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be")
+    };
+    SelectBaseParams(CBaseChainParams::PQREGTEST);
+    globalChainParams.reset(new CMainParams(rehearsal ? &rehearsalLimit : &selectedLimit));
 }
 
 void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)

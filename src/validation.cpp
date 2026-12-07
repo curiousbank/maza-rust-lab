@@ -156,7 +156,7 @@ public:
     std::multimap<CBlockIndex*, CBlockIndex*> mapBlocksUnlinked;
     CBlockIndex *pindexBestInvalid = nullptr;
 
-    bool LoadBlockIndex(const Consensus::Params& consensus_params, CBlockTreeDB& blocktree);
+    bool LoadBlockIndex(const CChainParams& chainparams, CBlockTreeDB& blocktree);
 
     bool ActivateBestChain(CValidationState &state, const CChainParams& chainparams, std::shared_ptr<const CBlock> pblock);
 
@@ -557,6 +557,10 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
     if (pfMissingInputs) {
         *pfMissingInputs = false;
     }
+
+    // This profile reconstructs historical UTXOs exclusively from validated blocks.
+    if (chainparams.ParentImportLimit())
+        return state.Invalid(false, REJECT_NONSTANDARD, "parent-history-read-only");
 
     if (!CheckTransaction(tx, state))
         return false; // state filled in by CheckTransaction
@@ -1824,9 +1828,9 @@ static int64_t nTimeCallbacks = 0;
 static int64_t nTimeTotal = 0;
 static int64_t nBlocksTotal = 0;
 
-static bool CheckResearchCoinbase(const CBlock& block, int height, CValidationState& state)
+static bool CheckCoinbaseHeight(const CBlock& block, int height, const Consensus::Params& params, CValidationState& state)
 {
-    const CScript expected = ResearchCoinbasePrefix(height);
+    const CScript expected = params.pqRegtest ? ResearchCoinbasePrefix(height) : (CScript() << height);
     const CScript& actual = block.vtx[0]->vin[0].scriptSig;
     if (actual.size() < expected.size() || !std::equal(expected.begin(), expected.end(), actual.begin()))
         return state.DoS(100, false, REJECT_INVALID, "bad-cb-height", false, "block height or research network tag mismatch in coinbase");
@@ -1844,6 +1848,9 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     // pindex->phashBlock can be null if called by CreateNewBlock/TestBlockValidity
     assert((pindex->phashBlock == nullptr) ||
            (*pindex->phashBlock == block.GetHash()));
+    const auto* cutoff = chainparams.ParentImportLimit();
+    if (cutoff && !cutoff->Allows(pindex->nHeight, block.GetHash()))
+        return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
     int64_t nTimeStart = GetTimeMicros();
 
     // Check it again in case a previous version let a bad block in
@@ -1867,7 +1874,8 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     assert(hashPrevBlock == view.GetBestBlock());
 
     // Chainstate rebuilds also need the network-tagged coinbase rule.
-    if (pindex->nHeight > 0 && !CheckResearchCoinbase(block, pindex->nHeight, state))
+    if (chainparams.GetConsensus().pqRegtest && pindex->nHeight > 0 &&
+        !CheckCoinbaseHeight(block, pindex->nHeight, chainparams.GetConsensus(), state))
         return false;
 
     // Special case for the genesis block, skipping connection of its transactions
@@ -3258,6 +3266,9 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
 {
     assert(pindexPrev != nullptr);
     const int nHeight = pindexPrev->nHeight + 1;
+    const auto* cutoff = params.ParentImportLimit();
+    if (cutoff && !cutoff->Allows(nHeight, block.GetHash()))
+        return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
 
     // Maza: Hive: Check appropriate Hive or PoW target
     const Consensus::Params& consensusParams = params.GetConsensus();
@@ -3355,7 +3366,7 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     // Enforce rule that the coinbase starts with serialized block height
     if (nHeight >= consensusParams.BIP34Height)
     {
-        if (!CheckResearchCoinbase(block, nHeight, state))
+        if (!CheckCoinbaseHeight(block, nHeight, consensusParams, state))
             return false;
     }
 
@@ -3421,6 +3432,9 @@ bool CChainState::AcceptBlockHeader(const CBlockHeader& block, CValidationState&
         if (miSelf != mapBlockIndex.end()) {
             // Block header is already known.
             pindex = miSelf->second;
+            const auto* cutoff = chainparams.ParentImportLimit();
+            if (cutoff && !cutoff->Allows(pindex->nHeight, hash))
+                return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
             if (ppindex)
                 *ppindex = pindex;
             if (pindex->nStatus & BLOCK_FAILED_MASK)
@@ -3865,9 +3879,9 @@ CBlockIndex * CChainState::InsertBlockIndex(const uint256& hash)
     return pindexNew;
 }
 
-bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlockTreeDB& blocktree)
+bool CChainState::LoadBlockIndex(const CChainParams& chainparams, CBlockTreeDB& blocktree)
 {
-    if (!blocktree.LoadBlockIndexGuts(consensus_params, [this](const uint256& hash){ return this->InsertBlockIndex(hash); }))
+    if (!blocktree.LoadBlockIndexGuts(chainparams.GetConsensus(), [this](const uint256& hash){ return this->InsertBlockIndex(hash); }))
         return false;
 
     boost::this_thread::interruption_point();
@@ -3875,9 +3889,12 @@ bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlo
     // Calculate nChainWork
     std::vector<std::pair<int, CBlockIndex*> > vSortedByHeight;
     vSortedByHeight.reserve(mapBlockIndex.size());
+    const auto* cutoff = chainparams.ParentImportLimit();
     for (const std::pair<uint256, CBlockIndex*>& item : mapBlockIndex)
     {
         CBlockIndex* pindex = item.second;
+        if (cutoff && !cutoff->Allows(pindex->nHeight, item.first))
+            return error("Stored parent block header is outside the selected cutoff");
         vSortedByHeight.push_back(std::make_pair(pindex->nHeight, pindex));
     }
     sort(vSortedByHeight.begin(), vSortedByHeight.end());
@@ -3919,7 +3936,7 @@ bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlo
 
 bool static LoadBlockIndexDB(const CChainParams& chainparams)
 {
-    if (!g_chainstate.LoadBlockIndex(chainparams.GetConsensus(), *pblocktree))
+    if (!g_chainstate.LoadBlockIndex(chainparams, *pblocktree))
         return false;
 
     // Load block file info
@@ -3976,6 +3993,12 @@ bool static LoadBlockIndexDB(const CChainParams& chainparams)
 
 bool LoadChainTip(const CChainParams& chainparams)
 {
+    const auto* cutoff = chainparams.ParentImportLimit();
+    if (cutoff && !pcoinsTip->GetBestBlock().IsNull()) {
+        const auto head = mapBlockIndex.find(pcoinsTip->GetBestBlock());
+        if (head == mapBlockIndex.end() || !cutoff->Allows(head->second->nHeight, head->first))
+            return error("Parent history database is outside the selected cutoff");
+    }
     if (chainActive.Tip() && chainActive.Tip()->GetBlockHash() == pcoinsTip->GetBestBlock()) return true;
 
     if (pcoinsTip->GetBestBlock().IsNull() && mapBlockIndex.size() == 1) {
@@ -4137,6 +4160,8 @@ bool CChainState::ReplayBlocks(const CChainParams& params, CCoinsView* view)
     std::vector<uint256> hashHeads = view->GetHeadBlocks();
     if (hashHeads.empty()) return true; // We're already in a consistent state.
     if (hashHeads.size() != 2) return error("ReplayBlocks(): unknown inconsistent state");
+    if (params.ParentImportLimit())
+        return error("Interrupted parent history import: replay the verified public archive into a fresh database");
 
     uiInterface.ShowProgress(_("Replaying blocks..."), 0, false);
     LogPrintf("Replaying blocks\n");
