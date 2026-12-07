@@ -1,6 +1,6 @@
 # Quantum Pinball · ZAP CPU network
 
-**Explorer and archives** · [maza.cash](https://maza.cash/) · [ZAQ blocks](https://maza.cash/#zaq-blocks) · [ZAP blocks](https://maza.cash/#zap-blocks)
+**Network dashboard** · [ZAP launch status](https://maza.cash/#zap) · [ZAP blocks](https://maza.cash/#zap-blocks) · [ZAQ archive](https://maza.cash/#zaq-blocks)
 
 <a href="https://maza.cash/"><img src="doc/images/quantum-pinball.webp" width="128" height="128" alt="Quantum Pinball"></a>
 
@@ -12,7 +12,9 @@ ZAP is an experiment built on MAZA. We’re exploring how something you create o
 
 ## Project and network
 
-**Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). The original shared ZAP test chain ended at block 564. Public mining is paused while we verify the MAZA history for the new chain. [Explore the archive](https://maza.cash/#zap-blocks) · [Run a private test rig](doc/cpu.md#run-a-local-farm) · [Read the asset protocol](doc/pinball-assets.md).
+ZAP inherits the MAZA256 ledger through block **4,510,630**. The first ZAP-only block is **4,510,631**. Each of the two launch nodes verifies the opening ledger independently and checks its saved copy. Both must confirm the first block before the explorer shows a ZAP height. [Funded fork implementation](https://github.com/curiousbank/maza-rust-lab/tree/feature/zap-funded-child)
+
+The dashboard shows **Preparing to launch** during verification. Its estimated countdown uses measured ledger progress when the remaining work on both nodes can be timed. **Estimating** means there is no reliable launch time yet. Block discovery adds variable time. After confirmation the explorer shows child blocks, and their hashes set the Block Snake course. ZAQ remains available as a read-only archive. [Open the dashboard](https://maza.cash/#zap) · [Run a private test rig](doc/cpu.md#run-a-local-farm) · [Read the asset protocol](doc/pinball-assets.md)
 
 A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and runs the ZAP CPU network.
 
