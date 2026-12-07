@@ -9,6 +9,9 @@ from check_asset_example import checked_blocks, require
 from protocol import address, read_record
 
 
+EXAMPLE_FEE_PAYUS = 50_000
+
+
 def owner(output):
     script = output.scriptPubKey
     require(len(script) == 34 and script[:2] == b"\x52\x20", "expected an ML-DSA-65 receiving output")
@@ -34,7 +37,7 @@ def inspect_split(example):
     require(lot.nValue == 1_000 and buyer.nValue == 1 and retained.nValue == lot.nValue - buyer.nValue,
             "asset units must be conserved")
     require(note.nValue == 0 and marker.nValue == 0, "metadata must carry zero payus")
-    require(postage.nValue > 0, "missing fee sponsorship")
+    require(postage.nValue == EXAMPLE_FEE_PAYUS, "expected the 50,000-payu example fee")
     record = read_record(note.scriptPubKey)
     require(record is not None and record[0] == "sealed", "missing separate encrypted note")
     digest = sha256(record[2]).digest()

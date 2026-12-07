@@ -8,15 +8,13 @@ import secrets
 import subprocess
 import tempfile
 
-from check_payu_split import inspect_split
+from check_payu_split import EXAMPLE_FEE_PAYUS, inspect_split
 from demo import PrivateNode, check
 from protocol import COIN, GENESIS, destination, h, record_script, signature_context
 from sealed import open_message, seal, single_recipient
 from wallet import new_key, openssl, public_identity
 from test_framework.messages import COutPoint, CTransaction, CTxIn, CTxInWitness, CTxOut
 from test_framework.script import SIGHASH_ALL, SegwitVersion1SignatureHash
-
-FEE = 50_000
 
 
 class FixtureKey:
@@ -67,9 +65,9 @@ def exercise(node, lab, args):
     coinbase = node.rpc("getblock", blocks[0], 2)["tx"][0]
     funds = int(coinbase["vout"][0]["value"] * COIN)
     lot, registration = mine_transaction(node, [(coinbase["txid"], 0, owner, funds)], [
-        (1_000, owner.script), (FEE, sponsor.script), (funds - 1_000 - 2*FEE, owner.script),
+        (1_000, owner.script), (EXAMPLE_FEE_PAYUS, sponsor.script), (funds - 1_000 - 2 * EXAMPLE_FEE_PAYUS, owner.script),
         (0, single_recipient(cipher))], owner.address)
-    split, settlement = mine_transaction(node, [(lot, 0, owner, 1_000), (lot, 1, sponsor, FEE)], [
+    split, settlement = mine_transaction(node, [(lot, 0, owner, 1_000), (lot, 1, sponsor, EXAMPLE_FEE_PAYUS)], [
         (1, buyer.script), (999, owner.script), (0, record_script("pinball-signal", h(cipher)))], owner.address)
     tip = node.mine_fixture(5, owner.address)[-1]
     for index, (units, key) in enumerate(((1, buyer), (999, owner))):
@@ -89,7 +87,7 @@ def exercise(node, lab, args):
             "headers": headers, "blocks": captured}
     receipt = inspect_split(data)
     check(receipt["sender"] == owner.address and receipt["recipient"] == buyer.address
-          and receipt["fee_payer"] == sponsor.address and receipt["fee_payus"] == FEE, "receipt identity")
+          and receipt["fee_payer"] == sponsor.address and receipt["fee_payus"] == EXAMPLE_FEE_PAYUS, "receipt identity")
     if args.export:
         with args.export.open("x") as stream:
             json.dump(data, stream, indent=2)
