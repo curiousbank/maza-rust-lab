@@ -22,11 +22,39 @@
 
 namespace {
 struct ParentFixture : TestingSetup {
-    ParentFixture() : TestingSetup(CBaseChainParams::MAIN) {}
+    ParentFixture() : TestingSetup("maza-parent-rehearsal") {}
+};
+struct SelectedParentFixture : TestingSetup {
+    SelectedParentFixture() : TestingSetup(CBaseChainParams::MAIN) {}
 };
 }
 
 BOOST_FIXTURE_TEST_SUITE(parent_history_tests, ParentFixture)
+
+BOOST_AUTO_TEST_CASE(sealed_import_has_no_spend_or_mining_path)
+{
+    const auto* cutoff = Params().ParentImportLimit();
+    BOOST_REQUIRE(cutoff);
+    BOOST_CHECK(cutoff->Allows(cutoff->height - 1, uint256()));
+    BOOST_CHECK(cutoff->Allows(cutoff->height, cutoff->block));
+    BOOST_CHECK(!cutoff->Allows(cutoff->height, uint256()));
+    BOOST_CHECK(!cutoff->Allows(cutoff->height + 1, cutoff->block));
+    BOOST_CHECK(!CreateChainParams(CBaseChainParams::PQREGTEST)->ParentImportLimit());
+
+    CMutableTransaction spend;
+    spend.vin.emplace_back(COutPoint(uint256S("01"), 0));
+    spend.vout.emplace_back(1000, CScript() << OP_TRUE);
+    CValidationState state;
+    LOCK(cs_main);
+    BOOST_CHECK(!AcceptToMemoryPool(mempool, state, MakeTransactionRef(spend), nullptr, nullptr, true, 0));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "parent-history-read-only");
+    BOOST_CHECK_EQUAL(mempool.size(), 0U);
+
+    struct InterruptedImport final : CCoinsView {
+        std::vector<uint256> GetHeadBlocks() const override { return {uint256S("02"), uint256()}; }
+    } interrupted;
+    BOOST_CHECK(!ReplayBlocks(Params(), &interrupted));
+}
 
 BOOST_AUTO_TEST_CASE(first_parent_block)
 {
@@ -88,10 +116,10 @@ BOOST_AUTO_TEST_CASE(proposed_child_signing_domain)
     }
 }
 
-BOOST_AUTO_TEST_CASE(replay_reference_checkpoint)
+BOOST_AUTO_TEST_SUITE_END()
+
+static void ReplayParentCheckpoint(const char* path, const char* result, bool requireCutoff)
 {
-    const char* path = std::getenv("ZAP_PARENT_ARCHIVE");
-    const char* result = std::getenv("ZAP_PARENT_REFERENCE");
     if (!path && !result) {
         BOOST_TEST_MESSAGE("External MAZA checkpoint not supplied");
         return;
@@ -102,6 +130,11 @@ BOOST_AUTO_TEST_CASE(replay_reference_checkpoint)
     const std::string contents{std::istreambuf_iterator<char>(reference), std::istreambuf_iterator<char>()};
     UniValue expected;
     BOOST_REQUIRE(expected.read(contents));
+    const auto& cutoff = *Params().ParentImportLimit();
+    if (requireCutoff) {
+        BOOST_REQUIRE_EQUAL(expected["height"].get_int(), cutoff.height);
+        BOOST_REQUIRE_EQUAL(expected["bestblock"].get_str(), cutoff.block.GetHex());
+    }
     BOOST_REQUIRE(hashAssumeValid.IsNull());
     // The quadratic block-index consistency diagnostic is for small unit fixtures.
     // Full block, transaction, work, script and UTXO validation remain active.
@@ -137,6 +170,89 @@ BOOST_AUTO_TEST_CASE(replay_reference_checkpoint)
     BOOST_CHECK_EQUAL(AmountFromValue(stats["total_amount"]), AmountFromValue(expected["total_amount"]));
     BOOST_CHECK_EQUAL(stats["hash_serialized_2"].get_str(), expected["hash_serialized_2"].get_str());
     BOOST_REQUIRE(CVerifyDB().VerifyDB(Params(), pcoinsTip.get(), 4, 0));
+    if (cutoff.height == 100100 && chainActive.Height() == cutoff.height) {
+        // Real MAZA block 100,101 is valid on its parent and lies past this import.
+        const auto next = std::make_shared<CBlock>();
+        BOOST_REQUIRE(DecodeHexBlk(*next,
+            "02000000041904f46e3aaf8fb25495ada6d519964e641c1748d6c721161d000000000000"
+            "ce09f31ddfd5a7572698d8effc2af110471311000a7dd201cdbc326b5bc7d012850eb753"
+            "db02231a56f44ac401010000000100000000000000000000000000000000000000000000"
+            "00000000000000000000ffffffff2703058701062f503253482f04bd0eb7530857ffffd0"
+            "066b00000d2f6e6f64655374726174756d2f000000000100e87648170000001976a914"
+            "045c7674c31cfc73d18c7a7ef8714cf860c6a53f88ac00000000"));
+        BOOST_REQUIRE(next->hashPrevBlock == cutoff.block);
+        BOOST_REQUIRE(next->GetHash() == uint256S("0000000000000d02ef7d71f47d957623a1df46aaf92f18c5916cdc082fa6cde0"));
+        CValidationState headerState, templateState;
+        BOOST_CHECK(!ProcessNewBlockHeaders({next->GetBlockHeader()}, headerState, Params()));
+        BOOST_CHECK_EQUAL(headerState.GetRejectReason(), "parent-history-cutoff");
+        {
+            LOCK(cs_main);
+            BOOST_CHECK(!TestBlockValidity(templateState, Params(), *next, chainActive.Tip()));
+        }
+        BOOST_CHECK_EQUAL(templateState.GetRejectReason(), "parent-history-cutoff");
+        BOOST_CHECK(!ProcessNewBlock(Params(), next, true, nullptr));
+        auto duplicate = std::make_shared<CBlock>();
+        BOOST_REQUIRE(ReadBlockFromDisk(*duplicate, chainActive.Tip(), Params().GetConsensus()));
+        BOOST_REQUIRE(ProcessNewBlock(Params(), duplicate, true, nullptr));
+        BOOST_CHECK(chainActive.Tip()->GetBlockHash() == cutoff.block);
+        const auto after = tableRPC["gettxoutsetinfo"]->actor(JSONRPCRequest());
+        for (const auto key : {"height", "bestblock", "transactions", "txouts", "hash_serialized_2", "total_amount"})
+            BOOST_CHECK_EQUAL(after[key].write(), stats[key].write());
+
+        // Simulate reopening an index from a longer parent chain with the coins
+        // still at the accepted cutoff. The stored header must stay ineligible.
+        LOCK(cs_main);
+        const uint256 nextHash = next->GetHash();
+        CBlockIndex stale(next->GetBlockHeader());
+        stale.pprev = chainActive.Tip();
+        stale.phashBlock = &nextHash;
+        stale.nHeight = cutoff.height + 1;
+        stale.nStatus = BLOCK_VALID_TREE;
+        BOOST_REQUIRE(pblocktree->WriteBatchSync({}, 0, {&stale}));
+        BOOST_CHECK(!LoadBlockIndex(Params()));
+        BOOST_REQUIRE(pindexBestHeader);
+        BOOST_CHECK(pindexBestHeader->GetBlockHash() == cutoff.block);
+    }
+}
+
+BOOST_FIXTURE_TEST_SUITE(parent_history_tests, ParentFixture)
+
+BOOST_AUTO_TEST_CASE(replay_reference_checkpoint)
+{
+    ReplayParentCheckpoint(std::getenv("ZAP_PARENT_ARCHIVE"), std::getenv("ZAP_PARENT_REFERENCE"), false);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_FIXTURE_TEST_SUITE(parent_fork_tests, SelectedParentFixture)
+
+BOOST_AUTO_TEST_CASE(last_shared_and_first_independent_height)
+{
+    const auto* limit = Params().ParentImportLimit();
+    BOOST_REQUIRE(limit);
+    BOOST_CHECK_EQUAL(limit->height, 4510630);
+    const auto bytes = ParseHex(
+        "0000000030faceb117b27c7f9f78d6ca1564e563145429ac87646ff00fa41d27a6c3c160"
+        "e6f834373221d1bcc32a2fa4e32b3bae8d833b4b6090fb80ca679d1f18027495090a166b8850081dc0000000"
+        "00000100be128580d441322b690959ea2151e61d752d480b709313f99dba61ab16ea46f0"
+        "57513c4603024335930b8347a50f3b78154148abf6c4ef41b3b009780c43e8e24a0a166b1f04041d83e996c1");
+    CDataStream headers(bytes, SER_NETWORK, PROTOCOL_VERSION);
+    CBlockHeader last, next;
+    headers >> last >> next;
+    BOOST_REQUIRE(headers.empty());
+    BOOST_CHECK(last.GetHash() == limit->block);
+    BOOST_CHECK(next.hashPrevBlock == last.GetHash());
+    BOOST_CHECK(next.GetHash() == uint256S("6e0891855d630e3a9b5d72a6368904f6bac1c22c7b0c30fff6536701aec9d643"));
+    BOOST_CHECK(limit->Allows(4510630, last.GetHash()));
+    BOOST_CHECK(!limit->Allows(4510630, next.GetHash()));
+    BOOST_CHECK(!limit->Allows(4510631, next.GetHash()));
+    BOOST_CHECK(Params().GenesisBlock().GetHash() ==
+                uint256S("00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c"));
+}
+
+BOOST_AUTO_TEST_CASE(replay_selected_checkpoint)
+{
+    ReplayParentCheckpoint(std::getenv("ZAP_SELECTED_ARCHIVE"), std::getenv("ZAP_SELECTED_REFERENCE"), true);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -48,8 +48,8 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName)
         InitScriptExecutionCache();
         fPrintToDebugLog = false; // don't want to write to debug.log file
         fCheckBlockIndex = true;
-        if (chainName == CBaseChainParams::MAIN)
-            SelectMazaParentParamsForTest();
+        if (chainName == CBaseChainParams::MAIN || chainName == "maza-parent-rehearsal")
+            SelectMazaParentParamsForTest(chainName == "maza-parent-rehearsal");
         else
             SelectParams(chainName);
         noui_connect();

@@ -4,7 +4,9 @@
 
 ## When a holder receives ZAP
 
-Pick a final common MAZA256 height **and block hash**. Validate the original history through that block. Each unspent output at that point opens the ZAP ledger with the same value in payus, locking script, outpoint, height and coinbase maturity. For example, someone who controls an ordinary unspent 12 MAZA output at the split controls 12 MAZA on the parent and 12 ZAP on the child. A spent output carries no balance. Later deposits, transfers and confirmations are independent on each chain.
+The last shared MAZA256 block is **4,510,630**, hash `f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be`. The first proposed ZAP-only block is **4,510,631**. Selection fixes this boundary while the child network is being tested. A later MAZA tip cannot move it. If the selected block leaves the parent’s active chain before launch, stop qualification and review the fork point.
+
+At launch, each unspent output at the cutoff opens the ZAP ledger once with the same value in payus, locking script, outpoint, height and coinbase maturity. Someone who controls an ordinary unspent 12 MAZA output at the split controls 12 MAZA on the parent and 12 ZAP on the child. A spent output carries no balance. From the next height onward, new mining rewards exist only on the chain that issued them. A new MAZA block gives nobody additional ZAP. The separate CPU research network at height 564 contributes no opening balances.
 
 The person or custodian who controls the keys controls the inherited outputs. For pooled Pinball deposits, take a consistent off-chain ledger snapshot at the same cutoff. Reconcile member liabilities, pending withdrawals, change, reserves and unassigned funds against the inherited wallet outputs before crediting members once. A member balance and its backing output represent the same funds. External custodians determine how they support their users. Holders should never send a seed or private key to Pinball to claim an allocation.
 
@@ -74,7 +76,7 @@ An inherited PLUTUS output keeps the original script and signing requirements. A
 
 ## A checkpoint others can reproduce
 
-The rehearsal selects public MAZA256 blocks from genesis through **91,800**. Native MAZA Core 0.16.4 and the ZAP parent-history fixture compare the height, tip hash, amount, unspent transaction count, output count and serialized UTXO digest. At that height there are **294,679 unspent outputs** from **212,601 transactions**. The archive length, SHA-256 and reference UTXO digest are pinned in the [fixture](../contrib/pqregtest/parent-91800.json).
+Native MAZA Core 0.16.4 and the ZAP parent-history fixture compare the height, tip hash, amount, unspent transaction count, output count and serialized UTXO digest. At the [91,800 checkpoint](../contrib/pqregtest/parent-91800.json) there are 294,679 unspent outputs. At the [100,100 checkpoint](../contrib/pqregtest/parent-100100.json), after the height-100,000 difficulty transition, there are **324,426 unspent outputs** from **221,021 transactions**. The fixture rejects the actual next MAZA block and checks that the six ledger fields stay unchanged. It also checks that a database containing an out-of-bounds header cannot reopen under the sealed rules.
 
 Use the [native build prerequisites](pqregtest.md#build-and-run) plus the Boost unit test library. In a fresh checkout, create a tests-enabled build. Set `MAZA_BLOCKS` to an immutable copy of the public MAZA block directory and `ARCHIVE` to the absolute path of a new output file.
 
@@ -84,18 +86,20 @@ mkdir -p build-parent
 (cd build-parent && ../configure --enable-zap-rust --disable-wallet --without-gui --disable-bench \
   --enable-tests --without-miniupnpc --without-zmq --disable-shared)
 make -j2 -C build-parent/src test/test_maza
-python3 contrib/pqregtest/parent_archive.py "$MAZA_BLOCKS" 91800 \
-  00000000000000f35417a67ff0bb5cec6a1c64d13bb1359ae4a03d2c9d44d900 "$ARCHIVE"
-ZAP_PARENT_ARCHIVE="$ARCHIVE" ZAP_PARENT_REFERENCE="$PWD/contrib/pqregtest/parent-91800.json" \
+python3 contrib/pqregtest/parent_archive.py "$MAZA_BLOCKS" 100100 \
+  0000000000001d1621c7d648171c644e9619d5a6ad9554b28faf3a6ef4041904 "$ARCHIVE"
+ZAP_PARENT_ARCHIVE="$ARCHIVE" ZAP_PARENT_REFERENCE="$PWD/contrib/pqregtest/parent-100100.json" \
   build-parent/src/test/test_maza --run_test=parent_history_tests --report_level=short
 ```
 
 The exporter selects the branch by header ancestry. The fixture verifies the archive bytes, imports the blocks through the native validator with assume-valid disabled, compares the resulting UTXO set, and requests level-4 verification over the chain. The node's cache budget limits how much history that last check can disconnect and reconnect. To derive independent reference values, import the same archive into a fresh, offline, wallet-disabled MAZA Core 0.16.4 data directory with `-assumevalid=0` and read `gettxoutsetinfo` after the exact tip is reached. [MAZA Core 0.16.4 source](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430).
 
+To verify the selected boundary, run `build-parent/src/test/test_maza --run_test=parent_fork_tests`. Its header case uses the real adjacent MAZA blocks 4,510,630 and 4,510,631. To run the full ledger comparison, supply both `ZAP_SELECTED_ARCHIVE` and `ZAP_SELECTED_REFERENCE` in the same format as the rehearsal. The full check requires a reference with the exact selected height and hash. Without those files the unit suite checks the headers only.
+
 ## What has to pass before mining resumes
 
-1. **Validate the full parent history.** The early checkpoint precedes the height-100,000 difficulty change and subsequent script and mining upgrades. Replay those epochs and the proposed final cutoff independently on two machines. Match the full UTXO digest, independently published height and hash.
+1. **Validate the full parent history.** Replay all subsequent script and mining upgrades through 4,510,630 independently on two machines. Match the full UTXO digest and corroborate the selected hash against an independent MAZA node.
 2. **Separate spends and blocks in both directions.** The fixture uses a disposable key to test an experimental signature domain for legacy and witness-v0 `SIGHASH_ALL` payments. Production needs consensus-level replay rules, including permitted signature modes, multisig, signature-free scripts, timelocks, unknown witness versions and coinbase transactions. Prove the first child block diverges permanently. Use a network identity that distinguishes the child even though genesis is shared. [Bitcoin Cash fork specification](https://bitcoin-cash-node.gitlab.io/bchn-sw/bitcoincash-upgrade-specifications/uahf-technical-spec/).
-3. **Rehearse Pinball end to end.** From a disposable member account, create and restore a ZAP key, receive, pay a test invoice, exercise retries and cross-coin rejection, fund one test airdrop and verify each receipt after a simulated reorg. Reconcile both ledgers and the treasury before selecting the live split.
+3. **Rehearse Pinball end to end.** From a disposable member account, create and restore a ZAP key, receive, pay a test invoice, exercise retries and cross-coin rejection, fund one test airdrop and verify each receipt after a simulated reorg. Reconcile both ledgers and the treasury before enabling funded mining.
 
-The fork height and signing-domain identifier are open design decisions. The production wallet, checkout switch and airdrop integration still require implementation. The shared-history selection in this branch is accessible only to the test fixture.
+The fork point is fixed. Deploying child validation and a child signing-domain identifier, connecting the production wallet and checkout, and enabling ZAP airdrops remain separate release steps. The offline test fixture is currently the only entry point for shared-history validation.
