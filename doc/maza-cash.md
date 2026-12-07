@@ -108,6 +108,10 @@ To verify the selected boundary, run `build-parent/src/test/test_maza --run_test
 
 The candidate daemon and CLI select the funded fork with `-zap` and a dedicated data directory. A fresh node imports the verified archive before it can create a child block. The selected child has its own four-byte wire prefix, a 32-byte chain identifier, local RPC port 33443 and P2P port 33444. Peer connections require explicit Tor configuration. The research selector `-zapcpu` keeps its own genesis and ports. A successful offline import does not start a miner. Pinball member balances, checkout and airdrops each need their own release evidence.
 
+For a controlled first block, both validators must agree on the active parent hash. The mining RPC accepts that hash as its fourth argument. With an expected parent it accepts exactly one block per request. If another block arrives before the template is selected, the miner returns an empty list. An empty list can also mean the nonce budget was exhausted. Read the active tip again before requesting more work. After a transport interruption, reconcile the local work record and the two active chains first.
+
+Check the first child on both peers using `getblock <hash> 2`. Its previous hash must be the agreed cutoff. At height 4,510,631 the full subsidy is **62.5 ZAP**. The operator's coinbase should pay that subsidy and the included transaction fees to the configured ZAP faucet. Each rig can be credited as a producer once its returned hash and payout appear on both active chains.
+
 To prepare an offline node, convert the pinned MAZA archive and let the candidate validate the blocks in an empty directory. Allow several hours for a full replay. The converter checks every header link and the digest of the entire input before publishing the output. Use the native ledger comparison above to verify the opening balance independently.
 
 ```sh

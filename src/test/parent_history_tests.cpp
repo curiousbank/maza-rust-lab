@@ -446,6 +446,23 @@ BOOST_AUTO_TEST_CASE(mine_across_a_real_parent_checkpoint)
     BOOST_REQUIRE(ActivateBestChain(restored, Params()));
     BOOST_CHECK(chainActive.Tip()->GetBlockHash() == block->GetHash());
     BOOST_TEST_MESSAGE("Isolated ZAP rehearsal first child " << block->GetHash().GetHex());
+
+    const auto mineOn = [&](int count, const uint256& parent) {
+        JSONRPCRequest request;
+        request.params = UniValue(UniValue::VARR);
+        request.params.push_back(count);
+        request.params.push_back(EncodeDestination(WitnessV0KeyHash()));
+        request.params.push_back(1000000);
+        request.params.push_back(parent.GetHex());
+        return tableRPC["generatetoaddress"]->actor(request);
+    };
+    BOOST_CHECK_THROW(mineOn(2, block->GetHash()), UniValue);
+    BOOST_CHECK_EQUAL(mineOn(1, params.zapParentHash).size(), 0U);
+    BOOST_CHECK(chainActive.Tip()->GetBlockHash() == block->GetHash());
+    auto next = mineOn(1, block->GetHash());
+    BOOST_REQUIRE_EQUAL(next.size(), 1U);
+    BOOST_CHECK(chainActive.Tip()->pprev->GetBlockHash() == block->GetHash());
+    BOOST_CHECK_EQUAL(chainActive.Tip()->GetBlockHash().GetHex(), next[0].get_str());
 }
 
 BOOST_AUTO_TEST_CASE(inherited_witness_rules_and_signature_cost)
