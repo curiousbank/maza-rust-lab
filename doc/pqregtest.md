@@ -120,11 +120,11 @@ HiddenServiceVersion 3
 HiddenServicePort 31444 127.0.0.1:31444
 ```
 
-Start the host research node with `-zapcpu -pqtor -datadir=/path/to/host-lab`. Share only the `hostname` from the onion service directory. On a second machine, start the same release with the peer’s bare 56-character v3 name and suffix.
+Start the host research node with `-zapcpu -pqtor -datadir=/path/to/host-lab`. Share only the `hostname` from the onion service directory. On the second machine, set `ZAP_TEST_PEER` to the full hostname (56 characters followed by `.onion`), then start the same release.
 
 ```sh
 build-pq/src/mazad -zapcpu -pqtor -datadir=/path/to/peer-lab \
-  -pqsocksport=9050 -pqpeer=2l34fem5zvqqgmzxkjjsortxmvipnjj6mydml5ky3kaxdnmthdsm62id.onion
+  -pqsocksport=9050 -pqpeer="${ZAP_TEST_PEER:?Set the test peer onion address}"
 build-pq/src/maza-cli -zapcpu -datadir=/path/to/peer-lab getpeerinfo
 ```
 
