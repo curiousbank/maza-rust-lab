@@ -96,7 +96,7 @@ def show_nodes(screen, farm, args):
     while True:
         farm.sync()
         if args.reward and (not farm.external or farm.primary.rpc("getconnectioncount") > 0) and time.monotonic() >= next_work:
-            result = mine(farm.primary, args.reward, args.tries, args.exchange)
+            result = mine(farm.primary, args.reward, args.tries)
             outcome = result["result"]
             next_work = time.monotonic() + args.rest
         tip = inspect(farm.primary)
@@ -129,12 +129,9 @@ def main():
     parser.add_argument("--primary-datadir", type=Path, help="follow your own running Tor-enabled CPU node")
     parser.add_argument("--port", type=positive(65535), default=DEFAULT_RPC)
     parser.add_argument("--reward", help="opt in to one bounded miner using this CPU-chain address")
-    parser.add_argument("--exchange", help="send 49%% of each block reward to this second wallet")
     parser.add_argument("--tries", type=positive(65536), default=64)
     parser.add_argument("--rest", type=positive(3600), default=2)
     args=parser.parse_args()
-    if args.exchange is not None and not args.reward:
-        parser.error("--exchange requires --reward")
     os.umask(0o077)
     args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ExitStack() as cleanup:

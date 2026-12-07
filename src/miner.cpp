@@ -11,7 +11,6 @@
 #include <researchcoinbase.h>
 #include <coins.h>
 #include <consensus/consensus.h>
-#include <consensus/zap.h>
 #include <consensus/tx_verify.h>
 #include <consensus/merkle.h>
 #include <consensus/validation.h>
@@ -127,8 +126,7 @@ void BlockAssembler::resetBlock()
 
 // Maza: Hive: If hiveProofScript is passed, create a Hive block instead of a PoW block
 // Maza: MinotaurX+Hive1.2: Accept POW_TYPE arg
-std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn, bool fMineWitnessTx, const CScript* hiveProofScript,
-                                                              const POW_TYPE powType, const CScript* exchangeScript)
+std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& scriptPubKeyIn, bool fMineWitnessTx, const CScript* hiveProofScript, const POW_TYPE powType)
 {
     int64_t nTimeStart = GetTimeMicros();
 
@@ -226,11 +224,14 @@ std::unique_ptr<CBlockTemplate> BlockAssembler::CreateNewBlock(const CScript& sc
         CMutableTransaction coinbaseTx;
         coinbaseTx.vin.resize(1);
         coinbaseTx.vin[0].prevout.SetNull();
-        const CAmount reward = GetBlockSubsidy(nHeight, chainparams.GetConsensus()) + nFees;
-        const CAmount exchange = exchangeScript ? zap_exchange_share(reward) : 0;
-        coinbaseTx.vout.emplace_back(reward - exchange, scriptPubKeyIn);
-        if (exchange > 0)
-            coinbaseTx.vout.emplace_back(exchange, *exchangeScript);
+        coinbaseTx.vout.resize(1);
+        coinbaseTx.vout[0].scriptPubKey = scriptPubKeyIn;
+
+        
+        coinbaseTx.vout[0].nValue = GetBlockSubsidy(nHeight, chainparams.GetConsensus());
+        
+
+        coinbaseTx.vout[0].nValue += nFees;
 
         coinbaseTx.vin[0].scriptSig = ResearchCoinbasePrefix(nHeight) << OP_0;
         pblock->vtx[0] = MakeTransactionRef(std::move(coinbaseTx));

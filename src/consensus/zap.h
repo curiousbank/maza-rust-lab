@@ -86,7 +86,6 @@ int32_t zap_script_witness_version(const uint8_t* script, size_t length);
 bool zap_valid_work(const uint8_t hash[32], uint32_t bits, const uint8_t limit[32]);
 uint32_t zap_retarget(const uint32_t bits[24], int64_t elapsed, uint32_t spacing, const uint8_t limit[32]);
 int64_t zap_subsidy(int32_t height, int32_t interval, int64_t coin);
-uint64_t zap_exchange_share(uint64_t reward);
 using ZapHashRound = bool (*)(void*, uint32_t, uint8_t*);
 bool zap_minotaurx(const uint8_t initial[64], uint8_t output[32], void* context, ZapHashRound round);
 

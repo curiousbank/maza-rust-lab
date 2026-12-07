@@ -41,14 +41,6 @@ python3 contrib/pqregtest/cpu.py mine --datadir "$HOME/.local/share/qp/zapcpu" -
 
 ## Consensus and incentives
 
-Pinball's launch policy uses two receiving wallets. A block won by a configured Pinball miner pays 51% to the faucet and 49% to the exchange inventory used for member purchases. The split includes transaction fees. The exchange receives its share rounded down to a whole payu and the faucet receives the remainder. Both outputs follow normal coinbase maturity. Other operators can choose their own payouts.
-
-To try the split on a private CPU network, use two distinct test wallet addresses:
-
-```sh
-python3 contrib/pqregtest/cpu.py mine --datadir "$HOME/.local/share/qp/zapcpu" --reward "$FAUCET" --exchange "$EXCHANGE"
-```
-
 | Rule | CPU edition |
 |---|---|
 | Proof | MinotaurX on the canonical 80-byte header, including genesis |

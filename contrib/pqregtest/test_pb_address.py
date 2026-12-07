@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 from demo import PrivateNode, check
-from protocol import (BECH32M, CHARSET, address, bech32_hrp_expand, bech32_polymod,
+from protocol import (BECH32M, CHARSET, COIN, address, bech32_hrp_expand, bech32_polymod,
                       destination, h, pb_address, pb_program)
 
 
@@ -51,7 +51,14 @@ def check_vectors(node):
     for level in (44, 87):
         native = node.rpc("validateaddress", address(bytes([level]) + program))
         check(native["isvalid"] and "pb_address" not in native, "tagged profile")
-    print(json.dumps(dict(first_bytes=256, networks=2, digits=sorted(digits), rejected=len(damaged),
+    block = node.mine_fixture(1, short)[0]
+    outputs = node.rpc("getblock", block, 2)["tx"][0]["vout"]
+    paid = [output for output in outputs if output["value"] > 0]
+    check(len(paid) == 1 and paid[0]["scriptPubKey"]["hex"] == destination(short).hex(),
+          "mining pays only the requested address")
+    check(int(paid[0]["value"] * COIN) == node.rpc("getcpuinfo", 1)["subsidy_payus"],
+          "the single receiving address gets the full subsidy")
+    print(json.dumps(dict(full_reward_to_one_address=True, first_bytes=256, networks=2, digits=sorted(digits), rejected=len(damaged),
                           script_equivalence=True, tagged_profiles_preserved=True)))
 
 

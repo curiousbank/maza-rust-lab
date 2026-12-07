@@ -44,16 +44,13 @@ def mining_lock(datadir):
         yield
 
 
-def mine(node, address, tries, exchange=None):
+def mine(node, address, tries):
     state = inspect(node)
     if state["height"] != state["headers"]:
         raise ValueError("wait for the node to validate its known headers")
     if not node.rpc("validateaddress", address)["isvalid"]:
         raise ValueError("reward address is invalid for this network")
-    if exchange is None:
-        hashes = node.rpc("generatetoaddress", 1, address, tries)
-    else:
-        hashes = node.rpc("generatetoaddress", 1, address, tries, exchange)
+    hashes = node.rpc("generatetoaddress", 1, address, tries)
     if not hashes:
         return {"result": "work_budget_exhausted"}
     block = node.rpc("getblockheader", hashes[0])
@@ -112,7 +109,6 @@ def main():
         cmd.add_argument("--port", type=positive(65535), default=DEFAULT_RPC)
         if name == "mine":
             cmd.add_argument("--reward", required=True, help="receiving address on this educational network")
-            cmd.add_argument("--exchange", help="send 49%% of each block reward to this second wallet")
             cmd.add_argument("--tries", type=positive(65536), default=64, help="maximum attempts per work batch")
             cmd.add_argument("--batches", type=positive(10000), default=1)
             cmd.add_argument("--rest", type=positive(3600), default=2, help="idle seconds between batches")
@@ -130,7 +126,7 @@ def main():
         for index in range(args.batches):
             if index:
                 time.sleep(args.rest)
-            print(json.dumps(mine(node, args.reward, args.tries, args.exchange)), flush=True)
+            print(json.dumps(mine(node, args.reward, args.tries)), flush=True)
 
 
 if __name__ == "__main__":
