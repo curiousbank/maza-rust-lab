@@ -48,7 +48,10 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName)
         InitScriptExecutionCache();
         fPrintToDebugLog = false; // don't want to write to debug.log file
         fCheckBlockIndex = true;
-        SelectParams(chainName);
+        if (chainName == CBaseChainParams::MAIN)
+            SelectMazaParentParamsForTest();
+        else
+            SelectParams(chainName);
         noui_connect();
 }
 

@@ -493,6 +493,14 @@ void SelectParams(const std::string& network)
     globalChainParams = CreateChainParams(network);
 }
 
+// Only the offline native test fixture selects these rules. The daemon and CLI
+// still require the research selector and cannot start a MAZA mainnet service.
+void SelectMazaParentParamsForTest()
+{
+    SelectBaseParams(CBaseChainParams::PQREGTEST);
+    globalChainParams = CreateChainParams(CBaseChainParams::MAIN);
+}
+
 void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)
 {
     globalChainParams->UpdateVersionBitsParameters(d, nStartTime, nTimeout);

@@ -1824,9 +1824,9 @@ static int64_t nTimeCallbacks = 0;
 static int64_t nTimeTotal = 0;
 static int64_t nBlocksTotal = 0;
 
-static bool CheckResearchCoinbase(const CBlock& block, int height, CValidationState& state)
+static bool CheckCoinbaseHeight(const CBlock& block, int height, const Consensus::Params& params, CValidationState& state)
 {
-    const CScript expected = ResearchCoinbasePrefix(height);
+    const CScript expected = params.pqRegtest ? ResearchCoinbasePrefix(height) : (CScript() << height);
     const CScript& actual = block.vtx[0]->vin[0].scriptSig;
     if (actual.size() < expected.size() || !std::equal(expected.begin(), expected.end(), actual.begin()))
         return state.DoS(100, false, REJECT_INVALID, "bad-cb-height", false, "block height or research network tag mismatch in coinbase");
@@ -1867,7 +1867,8 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     assert(hashPrevBlock == view.GetBestBlock());
 
     // Chainstate rebuilds also need the network-tagged coinbase rule.
-    if (pindex->nHeight > 0 && !CheckResearchCoinbase(block, pindex->nHeight, state))
+    if (chainparams.GetConsensus().pqRegtest && pindex->nHeight > 0 &&
+        !CheckCoinbaseHeight(block, pindex->nHeight, chainparams.GetConsensus(), state))
         return false;
 
     // Special case for the genesis block, skipping connection of its transactions
@@ -3355,7 +3356,7 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     // Enforce rule that the coinbase starts with serialized block height
     if (nHeight >= consensusParams.BIP34Height)
     {
-        if (!CheckResearchCoinbase(block, nHeight, state))
+        if (!CheckCoinbaseHeight(block, nHeight, consensusParams, state))
             return false;
     }
 
