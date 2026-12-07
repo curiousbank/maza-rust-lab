@@ -4,20 +4,15 @@
 
 <a href="https://maza.cash/"><img src="doc/images/quantum-pinball.webp" width="128" height="128" alt="Quantum Pinball"></a>
 
-This repository can run a private MAZA-derived research ledger using disposable test coins. The original hosted ZAP CPU network is archived at height 564. Start it with `-zapcpu` and a dedicated data directory. Its genesis is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. Wallet addresses begin with `zapcpu1`. The default loopback RPC port is 31443, and the optional Tor v3 P2P port is 31444. Supply has no peg or redemption against MAZA. Every block uses MinotaurX CPU proof of work. The target interval is two minutes.
-
 ## What we’re building on ZAP
 
-Quantum Pinball is a MAZA-derived CPU chain for Pinball’s THING and EXTRA economies. A transaction carries the units to a holder’s **quiver**. Pinball identifies the asset from its issuance record and the specific transaction output. A separate encrypted inscription can carry terms that the designated Pinball inbox can read.
+ZAP is an experiment built on MAZA. We’re exploring how something you create on Pinball, like a concert ticket or a collectible, can change hands. You can already [follow a test transfer](https://maza.cash/examples/zap-handoff#one-payu) from one person to another.
 
-- **Minted on ZAP.** A new economy can choose one payu as its smallest ownership unit. One ZAP contains 100,000,000 payus. This gives a native asset 1,000 transfer steps in the space of one whole legacy PB-1 anchor. A unique THING or EXTRA can still change hands as a single item.
-- **Reminted from MAZA.** A holder’s EXTRAs under the same THING share one quiver. Each purchase records the EXTRA’s rate in parent THING units. At three legacy anchors per EXTRA, two EXTRAs correspond to 0.00006 MAZA in the quiver, or 6,000 payus at the same scale. The MAZA asset keeps its original transfer rules. Sending one of those 6,000 units is possible only on the ZAP representation after issuance. A later catalog price does not change the receipt. Fractional PB-18 records retain their original precision for reconciliation.
-- **Verified in the lab.** In [test block 103](https://maza.cash/examples/zap-handoff#one-payu), an owner sent one payu and got 999 back. A separate signer paid the miner. The [encrypted THING and EXTRA examples](https://maza.cash/examples/zap-handoff#thing-transfer) show whole-item ownership transfers.
-- **Before public issuance.** The planned shared-history fork uses MAZA256 through block 4,510,630. Work remaining includes checking its unspent outputs, proving each member’s allocation once, and validating relay and fee sponsorship for one-payu transfers. Pinball plans to cover the miner fee so the member pays 0 ZAP for an eligible remint. That fee policy sets no market price for ZAP. Public ZAP-native issuance and spendable remints have not launched.
+[Join Pinball](https://313.cash/go) and bring an idea of your own. If you already own a THING or EXTRA, you can [request a free remint](https://313.cash/wallet/zap/remints) while we prepare public ZAP transfers.
 
-[Trace the inputs, quivers and encrypted message](doc/pinball-assets.md#follow-one-payu-into-a-quiver) · [Pinball ZAP wallet](https://313.cash/wallet/zap)
+## Project and network
 
-**Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). [Fork status and archived block readings](https://maza.cash/) · [Run a node, mine, or open the ↑/↓ farm panel](doc/cpu.md).
+**Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). The original shared ZAP test chain ended at block 564. Public mining is paused while we verify the MAZA history for the new chain. [Explore the archive](https://maza.cash/#zap-blocks) · [Run a private test rig](doc/cpu.md#run-a-local-farm) · [Read the asset protocol](doc/pinball-assets.md).
 
 A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and runs the ZAP CPU network.
 
@@ -25,7 +20,9 @@ The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#
 
 ## Run a private test
 
-Use `-zapcpu` and a fresh data directory for the isolated ledger. Two testers can start their own Tor v3 onion peers and exchange their public peer addresses. The retired public research peer is no longer a bootstrap for a funded fork. [Setup and wallet commands](doc/pqregtest.md).
+Use `-zapcpu` and a fresh data directory for the isolated ledger. Its genesis is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. Wallet addresses begin with `zapcpu1`. The default loopback RPC port is 31443, and the optional Tor v3 peer port is 31444. Each block uses MinotaurX CPU proof of work with a two-minute target. The disposable coins have no peg or redemption against MAZA.
+
+To test together, exchange your own Tor v3 peer addresses. [Setup and wallet commands](doc/pqregtest.md).
 
 ## Choose a signature profile
 

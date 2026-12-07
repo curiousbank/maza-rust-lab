@@ -13,16 +13,20 @@ python3 contrib/pqregtest/farm.py --daemon build-pq/src/mazad --state "$HOME/.lo
 
 Press **↑** or **+** to start another validator, **↓** or **−** to stop one and **q** to close the panel. The cap is eight local child processes. Each keeps its index in its own directory. The disposable lab mines to an unspendable fixture output. The persistent panel starts in validation mode. Add `--reward YOUR_TEST_ADDRESS` to enable one bounded CPU miner. The panel shows the primary and each local height. Independent local processes check the blocks; they share one computer, power supply and administrator.
 
-## Join the shared chain and earn test rewards
+<a id="join-the-shared-chain-and-earn-test-rewards"></a>
 
-Use a fresh private data directory and an existing Tor SOCKS5 client on loopback. This starts the primary in the foreground:
+## Test with a second rig
+
+The original public test chain ended at block 564. Public ZAP mining is paused while the new chain’s MAZA history is verified. You can mine disposable coins on your own CPU or test with a friend now.
+
+Use a fresh data directory and an existing Tor SOCKS5 client on loopback. Set `ZAP_TEST_PEER` to the [Tor v3 address your test partner shares with you](pqregtest.md#tor-v3-peering). This starts your node in the foreground:
 
 ```sh
 mkdir -m 700 -p "$HOME/.local/share/qp/zapcpu"
-build-pq/src/mazad -zapcpu -datadir="$HOME/.local/share/qp/zapcpu" -pqtor -pqpeer=2l34fem5zvqqgmzxkjjsortxmvipnjj6mydml5ky3kaxdnmthdsm62id.onion -par=1
+build-pq/src/mazad -zapcpu -datadir="$HOME/.local/share/qp/zapcpu" -pqtor -pqpeer="${ZAP_TEST_PEER:?Set the test peer onion address}" -par=1
 ```
 
-In a second terminal, inspect the connected peer and chain tip. Compare the genesis to the README and the current block hash to [maza.cash](https://maza.cash/). A primary with zero peers can produce a private fork; check connectivity before mining shared rewards. The documented onion is a bootstrap peer. Operators can configure other participating onion peers.
+In a second terminal, check the connected peer and block height. Compare the genesis with the [README](../README.md#run-a-private-test) and the latest block hash with your test partner. Once both nodes see the same tip, start the farm panel.
 
 ```sh
 python3 contrib/pqregtest/cpu.py status --datadir "$HOME/.local/share/qp/zapcpu"
@@ -48,7 +52,7 @@ python3 contrib/pqregtest/cpu.py mine --datadir "$HOME/.local/share/qp/zapcpu" -
 | Fees and maturity | Producer collects eligible transaction fees in addition to subsidy. Coinbase matures after 100 blocks |
 | Networking | Loopback cookie RPC 31443; opt-in Tor v3 P2P 31444 |
 
-`getcpuinfo HEIGHT` returns the native block subsidy in payus (100,000,000 per coin). The fork follows MAZA's base proof-of-work issuance. Its zero-value genesis and CPU-only block rules exclude legacy Hive bonuses. The hosted SUN and ALICE miners require an explicit recoverable reward destination for each network. They skip mining until one is configured. Earlier shared blocks paid an unspendable fixture script. Other miners can select their own test address. Only work accepted on the most-work valid chain earns its coinbase. No reward is issued merely for claiming to run another process. MinotaurX is CPU-oriented; consensus cannot establish what hardware an operator used. A young network with few independent miners can be reorganized.
+`getcpuinfo HEIGHT` returns the native block subsidy in payus (100,000,000 per coin). The research chain follows MAZA's base proof-of-work issuance. Its zero-value genesis and CPU-only block rules exclude legacy Hive bonuses. Earlier shared blocks paid an unspendable fixture script. On a private test rig you can select your own test address. A producer earns a reward when its block is accepted on the valid chain with the most work. Running more processes on the same CPU does not by itself earn extra rewards. MinotaurX favors CPUs, although a block cannot identify the hardware that produced it. A young network with few independent miners can be reorganized.
 
 Existing ZAP/ZAQ experimental histories and MAZA mainnet use different genesis blocks. Start these CPU nodes with fresh data. Keep the former network data if historical access is needed.
 
