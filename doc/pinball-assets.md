@@ -10,7 +10,7 @@ Pinball's original MAZA scale uses 100,000 anchor units per coin. A coin has 100
 
 ### Native units and the legacy rate
 
-A newly minted ZAP economy can start directly in whole payus. A 1,000-payu lot can represent 1,000 independently transferable units when the issuer defines one unit as one payu. Pinball binds the funded output to the economy. Splitting it preserves the sum. ZAP cannot divide a payu further on chain.
+A newly minted ZAP economy can start directly in whole payus. A 1,000-payu lot can represent 1,000 independently transferable units when the issuer defines one unit as one payu. Pinball binds the funded output to the economy. Splitting it preserves the sum. A payu is the smallest on-chain ZAP amount. A transfer in these finer units takes place entirely on ZAP. It cannot spend or subdivide the original MAZA asset.
 
 For a legacy PB-1 EXTRA, the historical purchase stored the number of THING anchor units per item. The original quiver amount is the item quantity × that rate ÷ 100,000 in MAZA. Its exact equivalent in one-payu units is quantity × that rate × 1,000. For example, two EXTRAs bought at three anchors each correspond to 6,000 payus. A second EXTRA bought at five anchors would send 5,000 payus per item to the same quiver. Match each recorded transaction to its output and trace it through subsequent spends before deciding how many units a member can remint. A shared address balance, current price or historical receipt alone cannot establish this.
 
