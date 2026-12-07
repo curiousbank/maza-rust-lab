@@ -10,6 +10,8 @@ At launch, each unspent output at the cutoff opens the ZAP ledger once with the 
 
 The person or custodian who controls the keys controls the inherited outputs. For pooled Pinball deposits, take a consistent off-chain ledger snapshot at the same cutoff. Reconcile member liabilities, pending withdrawals, change, reserves and unassigned funds against the inherited wallet outputs before crediting members once. A member balance and its backing output represent the same funds. External custodians determine how they support their users. Holders should never send a seed or private key to Pinball to claim an allocation.
 
+For example, a holder with 12 unspent MAZA at the cutoff can eventually move their inherited 12 ZAP (less the ZAP network fee) to a fresh `zap1z…` receiving address. The original 12 MAZA stays on MAZA256. A ZAP payment can never credit a MAZA256 address on the parent ledger. Pinball's ZAP destination field must check the network and checksum before it signs. The shared-history signer and funded transfers are still under development.
+
 ## Following MAZA after the split
 
 Pinball can display every new MAZA block beside ZAP. Keep the MAZA node as the authority for its active branch. If a block is replaced, withdraw the old observation and follow the replacement. Suppose a holder starts with 10 MAZA and 10 ZAP, sends their ZAP to a shop, then sends their MAZA to a friend. The shop keeps its ZAP and the friend receives MAZA. Automatically applying the second payment to the ZAP ledger would invalidate the shop's receipt or create another 10 ZAP.
