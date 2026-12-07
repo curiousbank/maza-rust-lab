@@ -15,10 +15,11 @@ from uuid import uuid4
 
 from asset_book import read_asset_book
 from asset_instruction import parse_instruction
+from check_asset_example import inspect_example
 from demo import PrivateNode, check
 from handoff import ConfirmedBlocks
 from pinball_inbox import GRANT_TABLE, verify_asset_operation_for_member
-from protocol import GENESIS
+from protocol import COIN, GENESIS
 
 
 def refused(fn, exc, message):
@@ -42,6 +43,7 @@ def exercise(node, lab, db, args):
 
     keys = [lab / f"wallet-{i}" for i in range(3)]
     owners = [wallet("new", "--key", key) for key in keys]
+    short = [wallet("receive", "--key", key, "--format", "pb") for key in keys]
     inbox = lab / "inbox"
     subprocess.run([args.age_keygen, "-o", inbox], check=True, capture_output=True)
     public = lab / "recipient"
@@ -93,11 +95,11 @@ def exercise(node, lab, db, args):
                 duplicated = '{"action":"register",' + text[1:]
                 refused(lambda: parse_instruction(duplicated), ValueError, "Duplicate")
             postage, commitment = inscribe(terms, postage, f"{kind}-{action}.age")
-            txid = wallet("spend", *rpc_args, "--key", keys[turn], "--txid", previous, "--to", owners[turn + 1],
+            txid = wallet("spend", *rpc_args, "--key", keys[turn], "--txid", previous, "--to", short[turn + 1],
                           "--asset-handoff", commitment, "--submit")
             block = node.mine_fixture(1, owners[0])[0]
             op = dict(inscription_txid=postage, approved_json=text, previous_block=previous_block,
-                      previous_owner=owners[turn], txid=txid, block=block)
+                      previous_owner=short[turn], txid=txid, block=block)
 
             def verify(member=1, **changes):
                 return verify_asset_operation_for_member(db, member, node=node, identity=inbox, confirmations=1,
@@ -181,6 +183,23 @@ def exercise(node, lab, db, args):
         example = {"schema": "zap-asset-example/1", "network": "isolated-zapcpu", "genesis": GENESIS,
                    "checkpoint": {"hash": tip, "height": tip_height}, "headers": headers,
                    "minimum_confirmations": 6, "events": events, "blocks": blocks}
+        receipts = inspect_example(example)
+        for row, op in zip(receipts["events"], operations):
+            tx = node.rpc("getrawtransaction", op["txid"], True, op["block"])
+            received = row["receiving_output"]
+            check(received["payus"] == tx["vout"][0]["value"] * COIN, "decoded receiving value")
+            check(received["address"] == json.loads(op["approved_json"])["recipient"], "decoded recipient")
+            check(row["commitment_output"]["payus"] == 0 and row["inscription"]["ciphertext_bytes"] > 0,
+                  "separate commitment and encrypted instruction")
+            previous = row["previous_output"]
+            check(previous["txid"] == tx["vin"][0]["txid"] and previous["vout"] == tx["vin"][0]["vout"],
+                  "decoded previous output")
+            if row["action"] == "register":
+                check(previous["payus"] is None and previous["address"] is None and row["fee_payus"] is None,
+                      "funding output is outside the export")
+            else:
+                check(previous["address"] == op["previous_owner"] and row["fee_payus"] == 50_000 and
+                      previous["payus"] == received["payus"] + row["fee_payus"], "owner and exact fee accounting")
         with args.export_example.open("x", encoding="utf-8") as out:
             json.dump(example, out, indent=2)
             out.write("\n")

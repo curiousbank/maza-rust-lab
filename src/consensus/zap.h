@@ -18,6 +18,8 @@ bool zap_base58_decode(const uint8_t* text, size_t length, uint8_t* out, size_t*
 bool zap_bech32_encode(const uint8_t* hrp, size_t prefix_len, const uint8_t* values, size_t length, bool bip350, uint8_t* tail);
 bool zap_bech32_decode(const uint8_t* text, size_t length, bool bip350, uint8_t* hrp90, uint8_t* values90,
                        size_t* prefix_len, size_t* value_len);
+bool zap_pb_encode(bool test, const uint8_t program[32], uint8_t* text, size_t length);
+bool zap_pb_decode(bool test, const uint8_t* text, size_t length, uint8_t program[32]);
 
 // The Rust decoder controls field order and all CompactSize values. The stream
 // adapter reads opaque script bytes directly into their final native containers.

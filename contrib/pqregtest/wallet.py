@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 from protocol import (COIN, MAX_CONTENT, MAX_ENVELOPE, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
-                      h, receiving_program, record_script, read_record, signature_context, spki_prefix)
+                      h, pb_address, receiving_program, record_script, read_record, signature_context, spki_prefix)
 from handoff import ASSET_CARRIER_MIN, verify_handoff
 from rpc import LocalRPC, RpcError, private_bytes
 from sealed import confirmed_message, read_file, seal, single_recipient
@@ -95,7 +95,10 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         raise ValueError("Selected unspent output must belong to this research key")
     if output.get("coinbase") and output["confirmations"] < 100:
         raise ValueError("Coinbase output is still maturing")
-    value = int(output["value"] * COIN)
+    payus = output["value"] * COIN
+    value = int(payus)
+    if value != payus:
+        raise ValueError("Selected output contains a fractional payu")
     if args.fee_payus >= value:
         raise ValueError("Fee must be smaller than the selected output")
     signal_digest = args.pinball_signal
@@ -114,8 +117,16 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         record = record_script("file", read_file(args.inscribe, MAX_CONTENT), args.media_type.encode("ascii"))
     elif args.sealed:
         record = single_recipient(read_file(args.sealed, MAX_ENVELOPE - 5))
-    spend = SingleInputSpend(args.txid, value - args.fee_payus, destination(args.to), vout=args.vout, record=record)
-    digest = spend.digest(destination(sender), value)
+    available = value - args.fee_payus
+    amount = available if args.amount_payus is None else args.amount_payus
+    if not 1 <= amount <= available:
+        raise ValueError("Payment must fit the selected output after its explicit fee")
+    if args.amount_payus is not None and output["confirmations"] < 1:
+        raise ValueError("An exact payment requires a confirmed input")
+    source_script = destination(sender)
+    change = (available - amount, source_script) if amount < available else None
+    spend = SingleInputSpend(args.txid, amount, destination(args.to), vout=args.vout, record=record, change=change)
+    digest = spend.digest(source_script, value)
     # OpenSSL's one-shot ML-DSA signer needs a seekable digest input.
     with tempfile.NamedTemporaryFile() as message:
         message.write(digest)
@@ -138,6 +149,9 @@ def main():
     new = sub.add_parser("new", help="create an encrypted key and print its receiving address")
     new.add_argument("--level", type=int, choices=KEY_BYTES, help="signature profile; default 65")
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
+    for command in (new, receive):
+        command.add_argument("--format", choices=("standard", "pb"),
+                             help="profile 65 shows PB in a terminal and standard spelling in a pipe by default")
     pay = sub.add_parser("spend", help="send one entire output minus an explicit fee; prints signed hex unless --submit")
     read = sub.add_parser("read", help="read public messages and inscriptions by transaction ID")
     handoff = sub.add_parser("verify-handoff", help="check a confirmed transfer from a known Pinball carrier")
@@ -171,6 +185,7 @@ def main():
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
     payload = pay.add_mutually_exclusive_group()
+    payload.add_argument("--amount-payus", type=int, help="send this exact coin amount and return any change to the source key")
     payload.add_argument("--asset-handoff", type=hex_digest, metavar="SHA256",
                          help="transfer one confirmed PQ carrier and preserve the 1,000-payu minimum after fees")
     payload.add_argument("--pinball-signal", type=hex_digest, metavar="SHA256",
@@ -233,11 +248,15 @@ def main():
     if args.cmd == "new":
         if args.level not in KEY_BYTES:
             raise ValueError("Choose profile 44, 65 or 87")
+        if args.format == "pb" and args.level != 65:
+            raise ValueError("Choose profile 65 for the compact PB address")
         new_key(args.openssl, args.key, args.level, password)
     encrypted = private_bytes(args.key, 16384)
     level, pub, addr = public_identity(args.openssl, encrypted, password)
     if args.cmd == "spend":
         print(spend_output(args, node, encrypted, password, level, pub, addr))
+    elif args.format == "pb" or (args.format is None and level == 65 and sys.stdout.isatty()):
+        print(pb_address(receiving_program(level, pub)))
     else:
         print(addr)
 
