@@ -8,6 +8,46 @@ Pick a final common MAZA256 height **and block hash**. Validate the original his
 
 The person or custodian who controls the keys controls the inherited outputs. For pooled Pinball deposits, take a consistent off-chain ledger snapshot at the same cutoff. Reconcile member liabilities, pending withdrawals, change, reserves and unassigned funds against the inherited wallet outputs before crediting members once. A member balance and its backing output represent the same funds. External custodians determine how they support their users. Holders should never send a seed or private key to Pinball to claim an allocation.
 
+## Following MAZA after the split
+
+Pinball can display every new MAZA block beside ZAP. Keep the MAZA node as the authority for its active branch. If a block is replaced, withdraw the old observation and follow the replacement. Suppose a holder starts with 10 MAZA and 10 ZAP, sends their ZAP to a shop, then sends their MAZA to a friend. The shop keeps its ZAP and the friend receives MAZA. Automatically applying the second payment to the ZAP ledger would invalidate the shop's receipt or create another 10 ZAP.
+
+The read-only parent tool can look up any active height from the local MAZA node. Its continuous mode follows a bounded batch of block links at a time, prints a disconnection when an observed block becomes orphaned, and resumes a supplied height and hash. A consumer can checkpoint the last processed pair and make repeats idempotent. After a disconnect, the new cursor is the previous hash at one height lower. The node needs to retain a supplied orphan's header to resume that cursor. The tool exposes three fixed public-data RPC reads over loopback. Run any permanent installation with a wallet-disabled MAZA node or a restricted read interface.
+
+```sh
+python3 contrib/pqregtest/parent_follow.py block 91800 --cli "$MAZA_CLI"
+python3 contrib/pqregtest/parent_follow.py follow --cli "$MAZA_CLI"
+python3 contrib/pqregtest/parent_follow.py follow --cli "$MAZA_CLI" --after "$HEIGHT" "$HASH" --once
+python3 contrib/pqregtest/parent_follow.py audit "$PUBLIC_BLOCKS" "$HEIGHT" "$HASH"
+```
+
+The archive audit hashes each framed 80-byte header and walks the pinned tip's ancestry to the original genesis. At MAZA height **4,510,561**, this covered **4,510,562 headers**, including genesis. The pinned tip was `3d76e147481e5018b9116398cd799a555fcbebd1b247e46a69f9b18eaab866a4`. The history digest was `b752d12e7736e8cb841877923a0e7e872f7b83fb9e35b07b72822c1eb048eec7`, SHA-256 of the literal bytes `MAZA256/ancestors-v1`, a zero byte, then internal-order header IDs from tip to genesis. This checks header identity and links. Work, transaction scripts and the UTXO set require a full consensus replay. The stream reports the local node's active view, which can lag the network.
+
+## Which chain did the sender authorize?
+
+Every proposed post-split ZAP transaction carries a mandatory 32-byte **destination chain ID**. The wallet gets its expected ID from network parameters. It compares the selected payment network, address encoding and transaction domain before signing. A node checks the ID independently. The ID is fixed for the lifetime of that child and does not change as MAZA produces blocks. Historical MAZA transactions retain their original bytes.
+
+An optional **MAZA reference** identifies a particular block, transaction ID and output index. The ZAP sender signs the destination, the spend and any MAZA reference together. An ordinary ZAP payment needs only the destination and spend. A reference can link a receipt or inscription to a MAZA event. Moving actual MAZA value would require a distinct, opt-in bridge protocol. A proposed deposit must lock MAZA under specified custody rules and bind the intended ZAP network and recipient. A credited representation would require proof of inclusion on the canonical parent, a confirmation and reorg policy, durable single use of each source outpoint, and defined withdrawal authority. Keep that backed asset and native ZAP separately accounted.
+
+The Rust reference and [wire example](../contrib/pqregtest/tx-domain-vector.json) illustrate one encoding. The new height and output-index fields are unsigned 32-bit little-endian integers. Block hashes and transaction IDs in references use internal wire order. A SHA-256 digest is stored as its 32 output bytes.
+
+| Field | Proposed encoding |
+| --- | --- |
+| Chain ID | SHA-256 over `QuantumPinball/ZAP/chain-id/v1` plus a zero byte, MAZA genesis (32 bytes), final common height (4), final common hash (32), and a network-specific salt (32). Each laboratory or public deployment must pin a distinct salt before signing. |
+| Extension | Version byte 1, chain ID, then type byte 0 for an ordinary spend or 1 followed by MAZA block hash (32), transaction ID (32) and output index (4). A wrong ID, unknown version/type, truncated extension or trailing bytes fail parsing. |
+| Transaction framing | Version, zero marker, flags (0x02 or 0x03 with witnesses), normal inputs and outputs, optional witnesses, extension, lock time. The extension is base data and participates in the transaction ID even when stripping witnesses. |
+| Signing | SHA-256d over `QuantumPinball/ZAP/spend/v1` plus a zero byte, the canonical extension, then the 32-byte underlying spend digest. The fixture covers an amount-committing `SIGHASH_ALL` spend. The 32-byte destination in the actual transaction supersedes the earlier test-only short signing ID. |
+
+The disconnected MAZA Core 0.16.4 reference decoder accepted both ordinary control transactions and rejected both proposed child encodings. Ephemeral secp256k1 and ML-DSA-65 signatures verified for the chosen destination. Changing the destination, MAZA block, txid, output index or underlying spend invalidated the signature. These are format and signature tests. The child decoder, block and mempool validation, coinbase and wallet signing still need production implementation and review. Inherited signature-free outputs need their own migration analysis because any party satisfying the original script may construct a fresh spend.
+
+```sh
+mkdir -p build-parent
+rustc --edition=2021 -D warnings contrib/pqregtest/tx_domain.rs -o build-parent/zap-tx-domain
+python3 contrib/pqregtest/test_tx_domain.py --tool build-parent/zap-tx-domain --openssl "$OPENSSL_35"
+```
+
+Chain-specific signing has deployed precedents. Ethereum's EIP-155 commits the chain ID during signing. Bitcoin Cash required a fork-specific signing rule after its split. [EIP-155](https://eips.ethereum.org/EIPS/eip-155) · [Bitcoin Cash fork specification](https://bitcoin-cash-node.gitlab.io/bchn-sw/bitcoincash-upgrade-specifications/uahf-technical-spec/).
+
 ## Wallet and POWOWPAY
 
 | Member action | Proposed behavior |
@@ -40,7 +80,7 @@ Use the [native build prerequisites](pqregtest.md#build-and-run) plus the Boost 
 
 ```sh
 ./autogen.sh
-mkdir build-parent
+mkdir -p build-parent
 (cd build-parent && ../configure --enable-zap-rust --disable-wallet --without-gui --disable-bench \
   --enable-tests --without-miniupnpc --without-zmq --disable-shared)
 make -j2 -C build-parent/src test/test_maza

@@ -14,38 +14,54 @@ import tempfile
 GENESIS = bytes.fromhex("00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c")[::-1]
 MAGIC = bytes.fromhex("f8b503df")
 MAX_BLOCK = 4_000_000
+BLOCK_FILES = "blk[0-9][0-9][0-9][0-9][0-9].dat"
 
 
 def header_id(header):
     return hashlib.sha256(hashlib.sha256(header).digest()).digest()
 
 
+def block_headers(path):
+    """Yield each framed header and body location from an immutable public blk file."""
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("expected regular public block files")
+    with path.open("rb") as source:
+        limit = os.fstat(source.fileno()).st_size
+        while source.tell() < limit:
+            frame = source.read(8)
+            if frame.startswith(b"\x00"):
+                # Core blk files can also contain zero padding between complete frames.
+                source.seek(-len(frame), os.SEEK_CUR)
+                while source.tell() < limit:
+                    chunk = source.read(min(262144, limit - source.tell()))
+                    if not chunk:
+                        raise ValueError("file truncated in zero padding")
+                    rest = chunk.lstrip(b"\x00")
+                    if rest:
+                        source.seek(-len(rest), os.SEEK_CUR)
+                        break
+                continue
+            if len(frame) != 8 or frame[:4] != MAGIC:
+                raise ValueError("unexpected MAZA256 block framing")
+            size, = struct.unpack("<I", frame[4:])
+            offset = source.tell()
+            if size < 81 or size > MAX_BLOCK or offset + size > limit:
+                raise ValueError("invalid or incomplete block")
+            header = source.read(80)
+            if len(header) != 80:
+                raise ValueError("incomplete header")
+            yield header_id(header), header[4:36], offset, size
+            source.seek(offset + size)
+
+
 def index_files(db, paths, tip):
     """Record positions on disk. Siblings and out-of-order records may be present."""
     inputs = []
     for path in paths:
-        if path.is_symlink() or not path.is_file():
-            raise ValueError("expected regular public block files")
         number = len(inputs)
         inputs.append(path)
-        with path.open("rb") as source:
-            limit = os.fstat(source.fileno()).st_size
-            while source.tell() < limit:
-                frame = source.read(8)
-                if frame and not any(frame):
-                    if any(any(chunk) for chunk in iter(lambda: source.read(262144), b"")):
-                        raise ValueError("data after zero padding")
-                    break
-                if len(frame) != 8 or frame[:4] != MAGIC:
-                    raise ValueError("unexpected MAZA256 block framing")
-                size, = struct.unpack("<I", frame[4:])
-                offset = source.tell()
-                if size < 81 or size > MAX_BLOCK or offset + size > limit:
-                    raise ValueError("invalid or incomplete block")
-                header = source.read(80)
-                db.execute("INSERT OR IGNORE INTO headers VALUES (?,?,?,?,?)",
-                           (header_id(header), header[4:36], number, offset, size))
-                source.seek(offset + size)
+        db.executemany("INSERT OR IGNORE INTO headers VALUES (?,?,?,?,?)",
+                       ((block, prev, number, pos, size) for block, prev, pos, size in block_headers(path)))
         db.commit()
         if db.execute("SELECT 1 FROM headers WHERE id=?", (tip,)).fetchone():
             # A parent can arrive in a later file. Continue only when ancestry is incomplete.
@@ -71,7 +87,7 @@ def extract(directory, height, block_hash, output):
         stack.callback(db.close)
         db.execute("CREATE TABLE headers(id BLOB PRIMARY KEY, prev BLOB, file INTEGER, pos INTEGER, size INTEGER) WITHOUT ROWID")
         db.execute("CREATE TABLE selected(height INTEGER PRIMARY KEY, id BLOB, file INTEGER, pos INTEGER, size INTEGER)")
-        paths = index_files(db, sorted(directory.glob("blk[0-9][0-9][0-9][0-9][0-9].dat")), tip)
+        paths = index_files(db, sorted(directory.glob(BLOCK_FILES)), tip)
         current = tip
         for h in range(height, -1, -1):
             row = db.execute("SELECT prev,file,pos,size FROM headers WHERE id=?", (current,)).fetchone()

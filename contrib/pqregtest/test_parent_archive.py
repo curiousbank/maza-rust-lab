@@ -47,10 +47,15 @@ class ArchiveTests(unittest.TestCase):
             extract(self.root, 1, self.tip, self.output)
         self.assertEqual(self.output.read_bytes(), b"keep")
 
+    def test_zero_padding_between_frames_is_not_exported(self):
+        self.first.write_bytes(self.parent + bytes(8) + self.child)
+        extract(self.root, 1, self.tip, self.output)
+        self.assertEqual(self.output.read_bytes(), self.parent + self.child)
+
     def test_incomplete_or_misidentified_history_leaves_no_export(self):
         for data, height in [(self.child, 1), (self.parent + self.child, 2),
                              (self.parent + self.child[:-1], 1),
-                             (self.parent + bytes(8) + self.child, 1)]:
+                             (self.parent + bytes(8) + b"x" + self.child, 1)]:
             with self.subTest(size=len(data), height=height):
                 self.first.write_bytes(data)
                 with self.assertRaises(ValueError):
