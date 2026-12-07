@@ -2,6 +2,32 @@
 
 ZAP can record the same 36-byte public commitment as a hybrid Pinball Signal. The experimental wallet can also check a transfer of one registered Thing or Extra between post-quantum ZAP addresses. The native ledger verifies the spend. Pinball supplies the meaning of the asset and the authorized recipient.
 
+## Follow one payu into a quiver
+
+In the ZAP quantity example **one unit in a named economy equals one payu**. A quiver is the address holding a member's units for an asset. To trace the units, start at the asset's registered transaction and output number. The address alone is ambiguous because it can receive several outputs. Payus have integer values and no individual serial numbers.
+
+Pinball's original MAZA scale uses 100,000 anchor units per coin. A coin has 100,000,000 payus, so one whole legacy anchor maps to 1,000 ZAP units and 100,000 anchors map to 100,000,000 ZAP units. The conversion changes the denomination. It adds no coin value. A unique deed can still have exactly one owner even when an economy has many spendable units. Existing PB-18 assets have a separate 18-decimal application ledger. Preserve amounts below one payu for reconciliation rather than rounding them into chain units.
+
+The [one-payu receipt](https://maza.cash/examples/zap-handoff#one-payu) comes from a disposable ZAP node. The issuer designated output 0 of the allocation in block 102 as the 1,000-unit lot. Block 103 recorded the following spend.
+
+| Location | Amount in payus | Meaning |
+| --- | ---: | --- |
+| Input 0 | 1,000 | The holder authorizes spending the original quiver output. |
+| Input 1 | 50,000 | A separate fee payer signs with its own test key. |
+| Output 0 | 1 | One unit goes to the recipient's quiver. |
+| Output 1 | 999 | The other units return to the sender's quiver. |
+| Output 2 | 0 | A signed PBS1 fingerprint links the separate encrypted note. |
+
+The 50,000-payu difference is the fixture's miner fee. All 1,000 asset units reached a quiver. The two spendable outputs were checked at six confirmations. The fixture also opened the note with its disposable inbox key. A public reader can follow both outputs and verify the ciphertext fingerprint without that key. Copying the note or fingerprint conveys no units. The sender and fee payer produce the transaction. Miners select transactions for inclusion, build the block and can claim its fees. Other nodes validate the block and the spends.
+
+Recompute the receipt from the [two public test blocks](../contrib/pqregtest/examples/one-payu.json).
+
+```sh
+python3 contrib/pqregtest/check_payu_split.py contrib/pqregtest/examples/one-payu.json
+```
+
+This is a quantity-transfer fixture on permissive research relay. The original PB-ASSET/1 wallet still requires at least 1,000 payus after fees for a unique Thing or Extra handoff. Ordinary dust and witness relay policies still matter. Broad relay support, authenticated issuance for each economy, classification of ordinary fee inputs, a fork-aware index, and a funded fee sponsor are prerequisites for public one-payu remints. The Qt wallet could show the same public inputs, recipient, change, fee payer and message fingerprint, with a separate action for authorized readers to open the note.
+
 ## What goes on the chain
 
 Store the encrypted Signal envelope and its access policy in Pinball. Hash the **exact ciphertext bytes** with SHA-256. The public record contains ASCII `PBS1` followed by the 32 digest bytes, inside one zero-value `OP_RETURN` output. Re-encoding JSON, hashing a hex string or hashing the plaintext gives a different commitment. Anyone with the original ciphertext can verify the digest. Opening the message requires both the ciphertext and an authorized decryption key. Keep independently recoverable copies if future readers will need access.
@@ -61,6 +87,7 @@ python3 contrib/pqregtest/test_asset_instructions.py --daemon build-pq/src/mazad
 
 ```sh
 python3 contrib/pqregtest/check_asset_example.py zap-handoff.json
+python3 contrib/pqregtest/check_asset_example.py --receipts zap-handoff.json
 ```
 
 The checker recomputes the block and transaction IDs, transaction and witness Merkle commitments, header links, ciphertext digests, and previous carrier outpoints at the sample checkpoint. It does not validate proof of work or open the ciphertext. The native fixture above also checks signatures, decrypts approved terms, rebuilds ownership and exercises reorganization handling. To generate a fresh example with new keys and hashes, add `--export-example example.json` to the fixture invocation. Only public raw blocks and headers plus the four synthetic action labels are exported. A live Pinball registry and customer asset transfers are separate integration work.
