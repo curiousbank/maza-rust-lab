@@ -228,6 +228,7 @@ EXTRA_DIST = build-aux/rust-libtool.sh rust/Cargo.toml rust/src/main.rs rust/tes
   contrib/pqregtest/asset_book.py contrib/pqregtest/asset_instruction.py contrib/pqregtest/handoff.py contrib/pqregtest/test_asset_instructions.py contrib/pqregtest/check_asset_example.py \
   contrib/pqregtest/check_payu_split.py contrib/pqregtest/test_payu_split.py contrib/pqregtest/examples/one-payu.json \
   contrib/pqregtest/cpu.py contrib/pqregtest/farm.py contrib/pqregtest/cpu-genesis.json \
+  contrib/pqregtest/test_pb_address.py contrib/pqregtest/test_reward_split.py \
   contrib/pqregtest/test_cpu.py contrib/pqregtest/test_network.py contrib/pqregtest/test_rust_rules.py contrib/pqregtest/test_rust_node.py \
   contrib/pqregtest/test_rust_merkle.py contrib/pqregtest/test_partial_proofs.py contrib/pqregtest/test_transaction_wire.py \
   contrib/pqregtest/test_installed_consensus.sh \

@@ -13,6 +13,7 @@
 #include <consensus/params.h>
 #include <consensus/validation.h>
 #include <core_io.h>
+#include <crypto/pqregtest.h>
 #include <init.h>
 #include <validation.h>
 #include <miner.h>
@@ -163,7 +164,8 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
     return GetNetworkHashPS(!request.params[0].isNull() ? request.params[0].get_int() : 120, !request.params[1].isNull() ? request.params[1].get_int() : -1, powType);
 }
 
-UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries, bool keepScript)
+UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries, bool keepScript,
+                        const CScript* exchangeScript)
 {
     static const int nInnerLoopCount = 0x10000;
     int nHeightEnd = 0;
@@ -178,7 +180,8 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
     UniValue blockHashes(UniValue::VARR);
     while (nHeight < nHeightEnd)
     {
-        std::unique_ptr<CBlockTemplate> pblocktemplate(BlockAssembler(Params()).CreateNewBlock(coinbaseScript->reserveScript));
+        auto pblocktemplate = BlockAssembler(Params()).CreateNewBlock(coinbaseScript->reserveScript, true, nullptr,
+                                                                     POW_TYPE_MINOTAURX, exchangeScript);
         if (!pblocktemplate.get())
             throw JSONRPCError(RPC_INTERNAL_ERROR, "Couldn't create new block");
         CBlock *pblock = &pblocktemplate->block;
@@ -211,16 +214,25 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
     return blockHashes;
 }
 
+static bool IsZapRewardScript(const CScript& script)
+{
+    int version;
+    std::vector<unsigned char> program;
+    return script.IsWitnessProgram(version, program) && version == 2 &&
+           maza_pqregtest_profile(program.data(), program.size()) != 0;
+}
+
 UniValue generatetoaddress(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
-            "generatetoaddress nblocks address (maxtries)\n"
+            "generatetoaddress nblocks address ( maxtries exchange_address )\n"
             "\nMine blocks immediately to a specified address (before the RPC call returns)\n"
             "\nArguments:\n"
             "1. nblocks      (numeric, required) How many blocks are generated immediately.\n"
             "2. address      (string, required) The address to send the newly generated maza to.\n"
             "3. maxtries     (numeric, optional) How many iterations to try (default = 1000000).\n"
+            "4. exchange_address (string, optional, ZAP only) Pays 49% of subsidy and fees. The first address receives the rest. Both addresses must be distinct ZAP wallet addresses.\n"
             "\nResult:\n"
             "[ blockhashes ]     (array) hashes of blocks generated\n"
             "\nExamples:\n"
@@ -242,6 +254,16 @@ UniValue generatetoaddress(const JSONRPCRequest& request)
     std::shared_ptr<CReserveScript> coinbaseScript = std::make_shared<CReserveScript>();
     coinbaseScript->reserveScript = GetScriptForDestination(destination);
 
+    if (request.params.size() == 4) {
+        if (!Params().GetConsensus().pqRegtest)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Split mining is available on ZAP only");
+        const CTxDestination exchange = DecodeDestination(request.params[3].get_str());
+        const CScript exchangeScript = GetScriptForDestination(exchange);
+        if (!IsZapRewardScript(coinbaseScript->reserveScript) || !IsZapRewardScript(exchangeScript) ||
+            exchangeScript == coinbaseScript->reserveScript)
+            throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Use two distinct ZAP wallet receiving addresses");
+        return generateBlocks(coinbaseScript, nGenerate, nMaxTries, false, &exchangeScript);
+    }
     return generateBlocks(coinbaseScript, nGenerate, nMaxTries, false);
 }
 
@@ -1107,7 +1129,7 @@ static const CRPCCommand commands[] =
     { "mining",             "submitblock",            &submitblock,            {"hexdata","dummy"} },
 
 
-    { "generating",         "generatetoaddress",      &generatetoaddress,      {"nblocks","address","maxtries"} },
+    { "generating",         "generatetoaddress",      &generatetoaddress,      {"nblocks","address","maxtries","exchange_address"} },
 
     { "util",               "estimatefee",            &estimatefee,            {"nblocks"} },
     { "util",               "estimatesmartfee",       &estimatesmartfee,       {"conf_target", "estimate_mode"} },

@@ -18,6 +18,8 @@ bool zap_base58_decode(const uint8_t* text, size_t length, uint8_t* out, size_t*
 bool zap_bech32_encode(const uint8_t* hrp, size_t prefix_len, const uint8_t* values, size_t length, bool bip350, uint8_t* tail);
 bool zap_bech32_decode(const uint8_t* text, size_t length, bool bip350, uint8_t* hrp90, uint8_t* values90,
                        size_t* prefix_len, size_t* value_len);
+bool zap_pb_encode(bool test, const uint8_t program[32], uint8_t* text, size_t length);
+bool zap_pb_decode(bool test, const uint8_t* text, size_t length, uint8_t program[32]);
 
 // The Rust decoder controls field order and all CompactSize values. The stream
 // adapter reads opaque script bytes directly into their final native containers.
@@ -84,6 +86,7 @@ int32_t zap_script_witness_version(const uint8_t* script, size_t length);
 bool zap_valid_work(const uint8_t hash[32], uint32_t bits, const uint8_t limit[32]);
 uint32_t zap_retarget(const uint32_t bits[24], int64_t elapsed, uint32_t spacing, const uint8_t limit[32]);
 int64_t zap_subsidy(int32_t height, int32_t interval, int64_t coin);
+uint64_t zap_exchange_share(uint64_t reward);
 using ZapHashRound = bool (*)(void*, uint32_t, uint8_t*);
 bool zap_minotaurx(const uint8_t initial[64], uint8_t output[32], void* context, ZapHashRound round);
 

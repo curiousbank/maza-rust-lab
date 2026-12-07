@@ -134,6 +134,12 @@ pub extern "C" fn zap_subsidy(height: i32, halving_interval: i32, coin: i64) -> 
     (reward * coin).checked_shr(halvings as u32).unwrap_or(0).max(coin)
 }
 
+/// Exchange share of an operator's coinbase, rounded down to whole payus.
+#[no_mangle]
+pub extern "C" fn zap_exchange_share(reward: u64) -> u64 {
+    (reward / 100) * 49 + (reward % 100) * 49 / 100
+}
+
 // The initial SHA-512 selects sixteen possible primitives at each ordinary node.
 // Each result's last byte chooses a branch. Every path ends at the yespower gate.
 const BRANCHES: [[usize; 2]; 21] = [
