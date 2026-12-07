@@ -36,6 +36,7 @@ static inline uint64_t InsecureRandRange(uint64_t range) { return insecure_rand_
 static inline bool InsecureRandBool() { return insecure_rand_ctx.randbool(); }
 
 void SelectMazaParentParamsForTest(bool rehearsal);
+void SelectZapRehearsalParamsForTest();
 
 /** Basic testing setup.
  * This just configures logging and chain parameters.

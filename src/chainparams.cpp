@@ -466,6 +466,39 @@ public:
     }
 };
 
+static const ParentHistoryLimit rehearsalLimit{
+    100100, uint256S("0000000000001d1621c7d648171c644e9619d5a6ad9554b28faf3a6ef4041904")
+};
+static const ParentHistoryLimit selectedLimit{
+    4510630, uint256S("f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be")
+};
+
+class CZapParams final : public CMainParams {
+public:
+    explicit CZapParams(bool rehearsal = false) {
+        const auto& cutoff = rehearsal ? rehearsalLimit : selectedLimit;
+        strNetworkID = rehearsal ? "zap-rehearsal" : CBaseChainParams::ZAP;
+        consensus.zapParentHeight = cutoff.height;
+        consensus.zapParentHash = cutoff.block;
+        consensus.zapChainId = uint256(ParseHex(rehearsal ? ZAP_REHEARSAL_CHAIN_ID : ZAP_PUBLIC_CHAIN_ID));
+        consensus.defaultAssumeValid.SetNull();
+        // All previous main-chain rules, including the legacy Hive addresses,
+        // remain necessary to reproduce the historical UTXO set.
+        checkpointData.mapCheckpoints.erase(checkpointData.mapCheckpoints.upper_bound(cutoff.height),
+                                           checkpointData.mapCheckpoints.end());
+        checkpointData.mapCheckpoints[cutoff.height] = cutoff.block;
+        if (rehearsal) consensus.nMinimumChainWork.SetNull();
+        std::copy_n(consensus.zapChainId.begin(), sizeof(pchMessageStart), pchMessageStart);
+        bech32_hrp = rehearsal ? "zapr" : "zap";
+        nDefaultPort = 33444;
+        vSeeds.clear();
+        vFixedSeeds.clear();
+        fRequireStandard = true;
+        fDefaultConsistencyChecks = false;
+        fMineBlocksOnDemand = false;
+    }
+};
+
 static std::unique_ptr<CChainParams> globalChainParams;
 
 const CChainParams &Params() {
@@ -475,6 +508,8 @@ const CChainParams &Params() {
 
 std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain)
 {
+    if (chain == CBaseChainParams::ZAP)
+        return std::unique_ptr<CChainParams>(new CZapParams());
     if (chain == CBaseChainParams::MAIN)
         return std::unique_ptr<CChainParams>(new CMainParams());
     else if (chain == CBaseChainParams::TESTNET)
@@ -488,24 +523,23 @@ std::unique_ptr<CChainParams> CreateChainParams(const std::string& chain)
 
 void SelectParams(const std::string& network)
 {
-    if (network != CBaseChainParams::PQREGTEST)
-        throw std::runtime_error("Only the dedicated research network is supported");
+    if (network != CBaseChainParams::PQREGTEST && network != CBaseChainParams::ZAP)
+        throw std::runtime_error("Select an explicit ZAP network");
     SelectBaseParams(network);
     globalChainParams = CreateChainParams(network);
 }
 
-// Only the offline native test fixture selects these rules. The daemon and CLI
-// still require the research selector and cannot start a MAZA mainnet service.
+// Historical standalone rules are available only to the offline native fixture.
 void SelectMazaParentParamsForTest(bool rehearsal)
 {
-    static const ParentHistoryLimit rehearsalLimit{
-        100100, uint256S("0000000000001d1621c7d648171c644e9619d5a6ad9554b28faf3a6ef4041904")
-    };
-    static const ParentHistoryLimit selectedLimit{
-        4510630, uint256S("f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be")
-    };
     SelectBaseParams(CBaseChainParams::PQREGTEST);
     globalChainParams.reset(new CMainParams(rehearsal ? &rehearsalLimit : &selectedLimit));
+}
+
+void SelectZapRehearsalParamsForTest()
+{
+    SelectBaseParams(CBaseChainParams::ZAP);
+    globalChainParams.reset(new CZapParams(true));
 }
 
 void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout)

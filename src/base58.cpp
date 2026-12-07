@@ -190,7 +190,7 @@ public:
         if (id.version < 1 || id.version > 16 || id.length < 2 || id.length > 40) {
             return {};
         }
-        const bool research = m_params.GetConsensus().pqRegtest;
+        const bool research = m_params.GetConsensus().UsesZapTransport();
         if (research && (id.version != MAZA_PQ_WITNESS_VERSION || !maza_pqregtest_profile(id.program, id.length)))
             return {};
         std::vector<unsigned char> data = {(unsigned char)id.version};
@@ -203,7 +203,7 @@ public:
 
 CTxDestination DecodeDestination(const std::string& str, const CChainParams& params)
 {
-    if (params.GetConsensus().pqRegtest && (params.Bech32HRP() == "zapcpu" || params.Bech32HRP() == "zap")) {
+    if (params.GetConsensus().UsesZapTransport() && (params.Bech32HRP() == "zapcpu" || params.Bech32HRP() == "zap")) {
         WitnessUnknown pb{};
         if (zap_pb_decode(params.Bech32HRP() == "zapcpu", reinterpret_cast<const uint8_t*>(str.data()), str.size(), pb.program)) {
             pb.version = MAZA_PQ_WITNESS_VERSION;
@@ -239,7 +239,7 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
         //}
     }
     data.clear();
-    auto bech = bech32::Decode(str, params.GetConsensus().pqRegtest);
+    auto bech = bech32::Decode(str, params.GetConsensus().UsesZapTransport());
     if (bech.second.size() > 0 && bech.first == params.Bech32HRP()) {
         // Bech32 decoding
         int version = bech.second[0]; // The first 5 bit symbol is the witness version (0-16)
@@ -265,7 +265,7 @@ CTxDestination DecodeDestination(const std::string& str, const CChainParams& par
             if (version > 16 || data.size() < 2 || data.size() > 40) {
                 return CNoDestination();
             }
-            if (params.GetConsensus().pqRegtest &&
+            if (params.GetConsensus().UsesZapTransport() &&
                 (version != MAZA_PQ_WITNESS_VERSION || !maza_pqregtest_profile(data.data(), data.size())))
                 return CNoDestination();
             WitnessUnknown unk;
@@ -321,7 +321,7 @@ std::string EncodePBAddress(const CTxDestination& dest)
 {
     const auto* witness = boost::get<WitnessUnknown>(&dest);
     const auto& hrp = Params().Bech32HRP();
-    if (!Params().GetConsensus().pqRegtest || (hrp != "zapcpu" && hrp != "zap") ||
+    if (!Params().GetConsensus().UsesZapTransport() || (hrp != "zapcpu" && hrp != "zap") ||
         !witness || witness->version != MAZA_PQ_WITNESS_VERSION || witness->length != 32)
         return {};
     const bool test = hrp == "zapcpu";
@@ -334,6 +334,19 @@ std::string EncodePBAddress(const CTxDestination& dest)
 CTxDestination DecodeDestination(const std::string& str)
 {
     return DecodeDestination(str, Params());
+}
+
+CTxDestination DecodePaymentDestination(const std::string& str)
+{
+    CTxDestination result = DecodeDestination(str);
+    if (Params().GetConsensus().IsZapNetwork()) {
+        if (boost::get<WitnessV0KeyHash>(&result) || boost::get<WitnessV0ScriptHash>(&result))
+            return result;
+        const auto* output = boost::get<WitnessUnknown>(&result);
+        if (!output || output->version != MAZA_PQ_WITNESS_VERSION || !maza_pqregtest_profile(output->program, output->length))
+            return CNoDestination();
+    }
+    return result;
 }
 
 bool IsValidDestinationString(const std::string& str, const CChainParams& params)

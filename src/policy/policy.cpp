@@ -6,6 +6,7 @@
 // NOTE: This file is intended to be customised by the end user, and includes only local node policy logic
 
 #include <policy/policy.h>
+#include <crypto/pqregtest.h>
 
 #include <consensus/validation.h>
 #include <validation.h>
@@ -78,12 +79,21 @@ bool IsStandard(const CScript& scriptPubKey, txnouttype& whichType, const bool w
     else if (!witnessEnabled && (whichType == TX_WITNESS_V0_KEYHASH || whichType == TX_WITNESS_V0_SCRIPTHASH))
         return false;
 
-    return whichType != TX_NONSTANDARD && whichType != TX_WITNESS_UNKNOWN;
+    if (whichType == TX_WITNESS_UNKNOWN) {
+        int version;
+        std::vector<unsigned char> program;
+        return witnessEnabled && Params().GetConsensus().IsZapNetwork() &&
+               scriptPubKey.IsWitnessProgram(version, program) && version == MAZA_PQ_WITNESS_VERSION &&
+               maza_pqregtest_profile(program.data(), program.size()) != 0;
+    }
+    return whichType != TX_NONSTANDARD;
 }
 
 bool IsStandardTx(const CTransaction& tx, std::string& reason, const bool witnessEnabled)
 {
-    if (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < 1) {
+    const auto& consensus = Params().GetConsensus();
+    const bool child = consensus.IsZapNetwork() && tx.HasExpectedDomain(consensus, consensus.zapParentHeight + 1);
+    if (!child && (tx.nVersion > CTransaction::MAX_STANDARD_VERSION || tx.nVersion < 1)) {
         reason = "version";
         return false;
     }

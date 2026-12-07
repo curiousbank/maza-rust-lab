@@ -1283,6 +1283,12 @@ UniValue getblockchaininfo(const JSONRPCRequest& request)
 
     UniValue obj(UniValue::VOBJ);
     obj.push_back(Pair("chain",                 Params().NetworkIDString()));
+    const auto& child = Params().GetConsensus();
+    if (child.IsZapNetwork()) {
+        obj.push_back(Pair("chainid", HexStr(child.zapChainId.begin(), child.zapChainId.end())));
+        obj.push_back(Pair("parentheight", child.zapParentHeight));
+        obj.push_back(Pair("parenthash", child.zapParentHash.GetHex()));
+    }
     obj.push_back(Pair("blocks",                (int)chainActive.Height()));
     obj.push_back(Pair("headers",               pindexBestHeader ? pindexBestHeader->nHeight : -1));
     obj.push_back(Pair("bestblockhash",         chainActive.Tip()->GetBlockHash().GetHex()));

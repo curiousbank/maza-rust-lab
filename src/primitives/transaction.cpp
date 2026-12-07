@@ -83,18 +83,25 @@ static bool ReadTxWitness(void* ctx, size_t input, size_t length) {
         r.ReadBytes(stack.back(), length);
     });
 }
+
+static bool ReadTxDomain(void* ctx, const uint8_t* data, size_t size) {
+    return TransactionReader::Run(ctx, [&](TransactionReader& r) {
+        r.tx.zapDomain.assign(data, data + size);
+    });
+}
 } // extern "C"
 } // namespace
 
 void ReadTransactionBody(CMutableTransaction& tx, bool allow_witness, void* stream, TransactionReadBytes read)
 {
     TransactionReader reader{tx, stream, read, {}};
-    const ZapTxReader io{&reader, ReadTxBytes, ReadTxInput, ReadTxOutput, ReadTxWitness};
+    const ZapTxReader io{&reader, ReadTxBytes, ReadTxInput, ReadTxOutput, ReadTxWitness, ReadTxDomain};
     uint32_t locktime = 0;
-    switch (zap_read_transaction(&io, allow_witness, MAX_SIZE, &locktime)) {
+    switch (zap_read_transaction(&io, allow_witness, tx.nVersion == ZAP_CHILD_TX_VERSION, MAX_SIZE, &locktime)) {
     case ZapTxReadError::Ok:
         tx.nLockTime = locktime;
         return;
+    case ZapTxReadError::InvalidDomain: throw std::ios_base::failure("Invalid ZAP transaction domain");
     case ZapTxReadError::Stream: std::rethrow_exception(reader.error);
     case ZapTxReadError::NoncanonicalSize: throw std::ios_base::failure("non-canonical ReadCompactSize()");
     case ZapTxReadError::SizeLimit: throw std::ios_base::failure("ReadCompactSize(): size too large");
@@ -149,7 +156,25 @@ std::string CTxOut::ToString() const
 }
 
 CMutableTransaction::CMutableTransaction() : nVersion(CTransaction::CURRENT_VERSION), nLockTime(0) {}
-CMutableTransaction::CMutableTransaction(const CTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime) {}
+
+void CMutableTransaction::SetZapDomain(const uint256& id)
+{
+    if (id.IsNull()) throw std::invalid_argument("Missing ZAP chain ID");
+    nVersion = ZAP_CHILD_TX_VERSION;
+    zapDomain.assign(1, 1);
+    zapDomain.insert(zapDomain.end(), id.begin(), id.end());
+    zapDomain.push_back(0);
+}
+
+bool CTransaction::HasExpectedDomain(const Consensus::Params& params, int height) const
+{
+    if (!params.IsZapHeight(height)) return zapDomain.empty();
+    if (nVersion != ZAP_CHILD_TX_VERSION || params.zapChainId.IsNull()) return false;
+    if (zapDomain.size() != 34 && zapDomain.size() != 102) return false;
+    return zapDomain.front() == 1 && zapDomain[33] == (zapDomain.size() == 102 ? 1 : 0) &&
+           std::equal(params.zapChainId.begin(), params.zapChainId.end(), zapDomain.begin() + 1);
+}
+CMutableTransaction::CMutableTransaction(const CTransaction& tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), zapDomain(tx.zapDomain) {}
 
 uint256 CMutableTransaction::GetHash() const
 {
@@ -171,8 +196,8 @@ uint256 CTransaction::GetWitnessHash() const
 
 /* For backward compatibility, the hash is initialized to 0. TODO: remove the need for this default constructor entirely. */
 CTransaction::CTransaction() : vin(), vout(), nVersion(CTransaction::CURRENT_VERSION), nLockTime(0), hash() {}
-CTransaction::CTransaction(const CMutableTransaction &tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), hash(ComputeHash()) {}
-CTransaction::CTransaction(CMutableTransaction &&tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nLockTime(tx.nLockTime), hash(ComputeHash()) {}
+CTransaction::CTransaction(const CMutableTransaction &tx) : vin(tx.vin), vout(tx.vout), nVersion(tx.nVersion), nLockTime(tx.nLockTime), zapDomain(tx.zapDomain), hash(ComputeHash()) {}
+CTransaction::CTransaction(CMutableTransaction &&tx) : vin(std::move(tx.vin)), vout(std::move(tx.vout)), nVersion(tx.nVersion), nLockTime(tx.nLockTime), zapDomain(std::move(tx.zapDomain)), hash(ComputeHash()) {}
 
 CAmount CTransaction::GetValueOut() const
 {

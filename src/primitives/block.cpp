@@ -62,14 +62,15 @@ static bool ZapHashPrimitive(void* context, uint32_t algorithm, uint8_t* digest)
 
 POW_TYPE CBlockHeader::GetPoWType() const
 {
-    if (Params().GetConsensus().pqRegtest) return POW_TYPE_MINOTAURX;
+    const auto& params = Params().GetConsensus();
+    if (params.pqRegtest || params.IsZapHeader(nVersion)) return POW_TYPE_MINOTAURX;
     const uint32_t type = (uint32_t(nVersion) >> 16) & 0xff;
     return type < NUM_BLOCK_TYPES ? static_cast<POW_TYPE>(type) : NUM_BLOCK_TYPES;
 }
 
 std::string CBlockHeader::GetPoWTypeName() const
 {
-    if (!Params().GetConsensus().pqRegtest && nVersion >= 0x20000000)
+    if (!Params().GetConsensus().pqRegtest && !Params().GetConsensus().IsZapHeader(nVersion) && nVersion >= 0x20000000)
         return POW_TYPE_NAMES[POW_TYPE_SHA256];
     const auto type = GetPoWType();
     return type < NUM_BLOCK_TYPES ? POW_TYPE_NAMES[type] : "unrecognised";
@@ -77,7 +78,7 @@ std::string CBlockHeader::GetPoWTypeName() const
 
 uint256 CBlockHeader::GetPoWHash() const
 {
-    if (Params().GetConsensus().pqRegtest) {
+    if (Params().GetConsensus().pqRegtest || Params().GetConsensus().IsZapHeader(nVersion)) {
         CDataStream header(SER_NETWORK, PROTOCOL_VERSION);
         header << *this;
         TortureGarden context;

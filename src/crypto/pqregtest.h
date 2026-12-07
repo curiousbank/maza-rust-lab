@@ -13,6 +13,8 @@ extern "C" {
 int maza_pqregtest_profile(const unsigned char *program, size_t program_size);
 unsigned int maza_pqregtest_cost(int profile);
 int maza_pqregtest_valid_sizes(int profile, size_t key_size, size_t signature_size);
+int maza_zap_verify(int profile, const unsigned char *key, size_t key_size,
+                    const unsigned char *signature, size_t signature_size, const unsigned char *digest);
 int maza_pqregtest_verify(int profile, const unsigned char *key, size_t key_size,
                           const unsigned char *signature, size_t signature_size,
                           const unsigned char *digest);

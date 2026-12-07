@@ -35,14 +35,14 @@ An optional **MAZA reference** identifies a particular block, transaction ID and
 
 The Rust reference and [wire example](../contrib/pqregtest/tx-domain-vector.json) illustrate one encoding. The new height and output-index fields are unsigned 32-bit little-endian integers. Block hashes and transaction IDs in references use internal wire order. A SHA-256 digest is stored as its 32 output bytes.
 
-| Field | Proposed encoding |
+| Field | Candidate encoding |
 | --- | --- |
 | Chain ID | SHA-256 over `QuantumPinball/ZAP/chain-id/v1` plus a zero byte, MAZA genesis (32 bytes), final common height (4), final common hash (32), and a network-specific salt (32). Each laboratory or public deployment must pin a distinct salt before signing. |
 | Extension | Version byte 1, chain ID, then type byte 0 for an ordinary spend or 1 followed by MAZA block hash (32), transaction ID (32) and output index (4). A wrong ID, unknown version/type, truncated extension or trailing bytes fail parsing. |
-| Transaction framing | Version, zero marker, flags (0x02 or 0x03 with witnesses), normal inputs and outputs, optional witnesses, extension, lock time. The extension is base data and participates in the transaction ID even when stripping witnesses. |
-| Signing | SHA-256d over `QuantumPinball/ZAP/spend/v1` plus a zero byte, the canonical extension, then the 32-byte underlying spend digest. The fixture covers an amount-committing `SIGHASH_ALL` spend. The 32-byte destination in the actual transaction supersedes the earlier test-only short signing ID. |
+| Transaction framing | Version `0x5a500002`, zero marker, flags (0x02 or 0x03 with witnesses), inputs, outputs, optional witnesses, extension, lock time. The extension remains in the transaction ID when witnesses are stripped. |
+| Signing | SHA-256d over `QuantumPinball/ZAP/spend/v1` plus a zero byte, the canonical extension, then the 32-byte BIP143 spend digest. Signing commits to the spent output's amount for inherited ECDSA scripts and new ML-DSA scripts. |
 
-The disconnected MAZA Core 0.16.4 reference decoder accepted both ordinary control transactions and rejected both proposed child encodings. Ephemeral secp256k1 and ML-DSA-65 signatures verified for the chosen destination. Changing the destination, MAZA block, txid, output index or underlying spend invalidated the signature. These are format and signature tests. The child decoder, block and mempool validation, coinbase and wallet signing still need production implementation and review. Inherited signature-free outputs need their own migration analysis because any party satisfying the original script may construct a fresh spend.
+The candidate checks the domain in the mempool, in blocks and when reconnecting blocks during a reindex. Coinbase transactions carry the same mandatory network identifier. Disposable keys cover all six standard ECDSA sighash modes and all three supported ML-DSA profiles. Historical scripts keep their rules at the fork. Any party satisfying a signature-free inherited script can construct a new child payment. A different chain ID cannot create an owner for such an output.
 
 ```sh
 mkdir -p build-parent
@@ -72,7 +72,7 @@ After the wallet and POWOWPAY qualify, a ZAP tip or cMAIL payment can reuse the 
 
 ## Issuance and the treasury
 
-Continue MAZA's subsidy schedule from the absolute fork height and retain its two-minute target. Define and test the child difficulty transition for a small CPU network. The two operator-run ZAP miners can direct **their own future rewards** to PLUTUS, subject to coinbase maturity. Independent miners can choose their own reward script. The faucet can distribute more ZAP per award by spending its funded ZAP allocation. The example award amounts imply no exchange rate.
+The candidate continues MAZA's subsidy schedule at the absolute fork height. The first child subsidy is **62.5 ZAP**. Blocks target two minutes. The first 24 child blocks use a fixed MinotaurX CPU target. After that, each retarget uses the most recent 24 child blocks. SUN and ALICE are designated to send **100% of their mining rewards to one ZAP faucet**. Independent miners choose their own recipient. Coinbase outputs mature after 100 blocks.
 
 An inherited PLUTUS output keeps the original script and signing requirements. A verified ZAP reward destination can be encoded on the child for that script, or PLUTUS can use a fresh child ML-DSA-65 key after backup and restore qualification. Giving an old key a new printable address cannot upgrade its signature algorithm. Inheriting balances preserves historical secp256k1 exposure until holders move the ZAP outputs to new scripts.
 
@@ -103,7 +103,15 @@ To verify the selected boundary, run `build-parent/src/test/test_maza --run_test
 ## What has to pass before mining resumes
 
 1. **Validate the full parent history.** Replay all subsequent script and mining upgrades through 4,510,630 independently on two machines. Match the full UTXO digest and corroborate the selected hash against an independent MAZA node.
-2. **Separate spends and blocks in both directions.** The fixture uses a disposable key to test an experimental signature domain for legacy and witness-v0 `SIGHASH_ALL` payments. Production needs consensus-level replay rules, including permitted signature modes, multisig, signature-free scripts, timelocks, unknown witness versions and coinbase transactions. Prove the first child block diverges permanently. Use a network identity that distinguishes the child even though genesis is shared. [Bitcoin Cash fork specification](https://bitcoin-cash-node.gitlab.io/bchn-sw/bitcoincash-upgrade-specifications/uahf-technical-spec/).
+2. **Verify the release binaries on both sides of the split.** The offline child rehearsal replays real MAZA history to a lower checkpoint, verifies the UTXOs, mines a disposable block, and checks the full reward script and amount. Repeat the first-child and peer checks at the pinned public boundary before enabling the funded miners. [Bitcoin Cash fork specification](https://bitcoin-cash-node.gitlab.io/bchn-sw/bitcoincash-upgrade-specifications/uahf-technical-spec/).
 3. **Rehearse Pinball end to end.** From a disposable member account, create and restore a ZAP key, receive, pay a test invoice, exercise retries and cross-coin rejection, fund one test airdrop and verify each receipt after a simulated reorg. Reconcile both ledgers and the treasury before enabling funded mining.
 
-The fork point is fixed. Deploying child validation and a child signing-domain identifier, connecting the production wallet and checkout, and enabling ZAP airdrops remain separate release steps. The offline test fixture is currently the only entry point for shared-history validation.
+The candidate daemon and CLI select the funded fork with `-zap` and a dedicated data directory. A fresh node imports the verified archive before it can create a child block. The selected child has its own four-byte wire prefix, a 32-byte chain identifier, local RPC port 33443 and P2P port 33444. Peer connections require explicit Tor configuration. The research selector `-zapcpu` keeps its own genesis and ports. A successful offline import does not start a miner. Pinball member balances, checkout and airdrops each need their own release evidence.
+
+To prepare an offline node, convert the pinned MAZA archive and let the candidate validate the blocks in an empty directory. Allow several hours for a full replay. The converter checks every header link and the digest of the entire input before publishing the output. Use the native ledger comparison above to verify the opening balance independently.
+
+```sh
+python3 contrib/pqregtest/zap_bootstrap.py zap "$MAZA_ARCHIVE" "$ZAP_FRAMED_ARCHIVE"
+mkdir -m 700 "$ZAP_DATADIR"
+mazad -zap -datadir="$ZAP_DATADIR" -server=0 -stopafterblockimport -loadblock="$ZAP_FRAMED_ARCHIVE"
+```

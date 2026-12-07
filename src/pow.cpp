@@ -126,12 +126,16 @@ unsigned int GetNextWorkRequiredLWMA(const CBlockIndex* pindexLast, const CBlock
     return nextTarget.GetCompact();
 }
 
+static const uint256 ZAP_CPU_POW_LIMIT = uint256S("03ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+
 // Maza: DarkGravity V3 (https://github.com/dashpay/dash/blob/master/src/pow.cpp#L82)
 // By Evan Duffield <evan@dash.org>
 // Used for sha256 from block 100000 till MinotaurX activation
 unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
-    const arith_uint256 bnPowLimit = UintToArith256(params.powLimitSHA);
+    const bool child = pindexLast && params.IsZapHeight(pindexLast->nHeight + 1);
+    const uint256& limit = child ? ZAP_CPU_POW_LIMIT : params.powLimitSHA;
+    const arith_uint256 bnPowLimit = UintToArith256(limit);
     int64_t nPastBlocks = 24;
 
     // Maza: Allow minimum difficulty blocks if we haven't seen a block for ostensibly 10 blocks worth of time
@@ -144,7 +148,11 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
     if (!pindexLast || pindexLast->nHeight < nPastBlocks) 
         return bnPowLimit.GetCompact();
 
-    if (params.pqRegtest) {
+    // Bootstrap from a CPU target. A parent's SHA/Hive difficulty and elapsed
+    // time across the split never enter the child retarget window.
+    if (child && pindexLast->nHeight - params.zapParentHeight < nPastBlocks)
+        return 0x1f03ffff;
+    if (params.pqRegtest || child) {
         uint32_t bits[24];
         const CBlockIndex* cursor = pindexLast;
         for (unsigned i = 0; i < 24; ++i) {
@@ -152,7 +160,7 @@ unsigned int DarkGravityWave(const CBlockIndex* pindexLast, const CBlockHeader *
             if (i != 23) cursor = cursor->pprev;
         }
         return zap_retarget(bits, pindexLast->GetBlockTime() - cursor->GetBlockTime(),
-                            params.nPowTargetSpacing, params.powLimitSHA.begin());
+                            params.nPowTargetSpacing, limit.begin());
     }
     const CBlockIndex *pindex = pindexLast;
     arith_uint256 bnPastTargetAvg;
@@ -247,6 +255,8 @@ unsigned int GetNextWorkRequiredBTC(const CBlockIndex* pindexLast, const CBlockH
 
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
+    if (pindexLast && params.IsZapHeight(pindexLast->nHeight + 1))
+        return DarkGravityWave(pindexLast, pblock, params);
     // Most recent algo first
     if (pindexLast->nHeight + 1 >= params.nPowDGWHeight) {
         return DarkGravityWave(pindexLast, pblock, params);
@@ -315,6 +325,15 @@ bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&
         return false;
 
     return true;
+}
+
+bool CheckHeaderProofOfWork(const CBlockHeader& block, const Consensus::Params& params)
+{
+    if (!params.IsZapHeader(block.nVersion))
+        return CheckProofOfWork(block.GetPoWHash(), block.nBits, params);
+    // The parent treats this nonce as a Hive proof. Child blocks always use CPU work.
+    return block.nNonce != params.hiveNonceMarker &&
+        zap_valid_work(block.GetPoWHash().begin(), block.nBits, ZAP_CPU_POW_LIMIT.begin());
 }
 
 

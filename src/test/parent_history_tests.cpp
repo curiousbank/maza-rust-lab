@@ -1,12 +1,19 @@
 // Copyright (c) 2026 The MAZAP developers
 // Distributed under the MIT software license, see the accompanying file COPYING.
 #include <chainparams.h>
+#include <base58.h>
 #include <consensus/validation.h>
+#include <consensus/merkle.h>
+#include <consensus/tx_verify.h>
 #include <core_io.h>
 #include <crypto/sha256.h>
 #include <key.h>
+#include <miner.h>
+#include <policy/policy.h>
+#include <pow.h>
 #include <rpc/server.h>
 #include <script/interpreter.h>
+#include <script/sign.h>
 #include <script/standard.h>
 #include <streams.h>
 #include <test/test_bitcoin.h>
@@ -26,6 +33,9 @@ struct ParentFixture : TestingSetup {
 };
 struct SelectedParentFixture : TestingSetup {
     SelectedParentFixture() : TestingSetup(CBaseChainParams::MAIN) {}
+};
+struct ZapRehearsalFixture : TestingSetup {
+    ZapRehearsalFixture() : TestingSetup("zap-child-rehearsal") {}
 };
 }
 
@@ -278,6 +288,273 @@ BOOST_AUTO_TEST_CASE(last_shared_and_first_independent_height)
 BOOST_AUTO_TEST_CASE(replay_selected_checkpoint)
 {
     ReplayParentCheckpoint(std::getenv("ZAP_SELECTED_ARCHIVE"), std::getenv("ZAP_SELECTED_REFERENCE"), true);
+}
+
+BOOST_AUTO_TEST_SUITE_END()
+
+BOOST_FIXTURE_TEST_SUITE(zap_child_tests, ZapRehearsalFixture)
+
+BOOST_AUTO_TEST_CASE(recipient_network_and_child_difficulty)
+{
+    const auto& params = Params().GetConsensus();
+    WitnessV0KeyHash keyHash;
+    WitnessV0ScriptHash scriptHash;
+    for (const CTxDestination& dest : {CTxDestination(keyHash), CTxDestination(scriptHash)}) {
+        const auto address = EncodeDestination(dest);
+        BOOST_REQUIRE(!address.empty());
+        BOOST_CHECK(GetScriptForDestination(DecodePaymentDestination(address)) == GetScriptForDestination(dest));
+        BOOST_CHECK(!IsValidDestination(DecodePaymentDestination("maza" + address.substr(address.find('1')))));
+    }
+    BOOST_CHECK(!IsValidDestination(DecodePaymentDestination(EncodeDestination(CKeyID()))));
+
+    std::array<CBlockIndex, 25> blocks;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+        auto& block = blocks[i];
+        block.nHeight = params.zapParentHeight + i;
+        block.nTime = 1700000000 + i * params.nPowTargetSpacing;
+        block.nBits = i ? 0x1f03ffff : 0x1c123456;
+        if (i) block.pprev = &blocks[i - 1];
+        if (i < 24) BOOST_CHECK_EQUAL(GetNextWorkRequired(&block, nullptr, params), 0x1f03ffffU);
+    }
+    const auto firstRetarget = GetNextWorkRequired(&blocks.back(), nullptr, params);
+    BOOST_CHECK(firstRetarget > 0 && firstRetarget < 0x1f03ffffU);
+    blocks.front().nTime = 1;
+    blocks.front().nBits = 0x1b654321;
+    BOOST_CHECK_EQUAL(GetNextWorkRequired(&blocks.back(), nullptr, params), firstRetarget);
+    blocks.back().nTime += 10 * params.nPowTargetSpacing;
+    BOOST_CHECK(GetNextWorkRequired(&blocks.back(), nullptr, params) > firstRetarget);
+}
+
+BOOST_AUTO_TEST_CASE(funded_transaction_round_trip_and_signing)
+{
+    const auto& params = Params().GetConsensus();
+    const int first = params.zapParentHeight + 1;
+    CKey key;
+    key.MakeNewKey(true);
+    const auto pub = key.GetPubKey();
+    const auto source = GetScriptForDestination(pub.GetID());
+    const CScript receiver = CScript() << OP_2 << std::vector<unsigned char>(32, 0x52);
+    CMutableTransaction before;
+    before.vin.emplace_back(COutPoint(uint256S("1234"), 1));
+    before.vout.emplace_back(6500, receiver);
+    CMutableTransaction child(before);
+    child.SetZapDomain(params.zapChainId);
+    BOOST_CHECK(!CTransaction(before).HasExpectedDomain(params, first));
+    BOOST_CHECK(CTransaction(child).HasExpectedDomain(params, first));
+    BOOST_CHECK(!CTransaction(child).HasExpectedDomain(params, first - 1));
+    std::string reason;
+    BOOST_CHECK(IsStandardTx(CTransaction(child), reason, true));
+    for (int hashType : {1, 2, 3, 129, 130, 131}) {
+        auto digest = SignatureHash(source, CTransaction(child), 0, hashType, 7500, SIGVERSION_BASE);
+        std::vector<unsigned char> signature;
+        BOOST_REQUIRE(key.Sign(digest, signature));
+        BOOST_CHECK(pub.Verify(digest, signature));
+        BOOST_CHECK(!pub.Verify(SignatureHash(source, CTransaction(before), 0, hashType, 7500, SIGVERSION_BASE), signature));
+        BOOST_CHECK(!pub.Verify(SignatureHash(source, CTransaction(child), 0, hashType, 7501, SIGVERSION_BASE), signature));
+        CMutableTransaction foreign(child);
+        foreign.zapDomain[1] ^= 1;
+        BOOST_CHECK(!CTransaction(foreign).HasExpectedDomain(params, first));
+        BOOST_CHECK(!pub.Verify(SignatureHash(source, CTransaction(foreign), 0, hashType, 7500, SIGVERSION_BASE), signature));
+    }
+    child.vin[0].scriptWitness.stack = {{1}, {2}};
+    for (const int flags : {0, SERIALIZE_TRANSACTION_NO_WITNESS}) {
+        CDataStream encoded(SER_NETWORK, PROTOCOL_VERSION | flags);
+        encoded << child;
+        CMutableTransaction decoded;
+        encoded >> decoded;
+        BOOST_CHECK(encoded.empty());
+        BOOST_CHECK(decoded.zapDomain == child.zapDomain);
+        BOOST_CHECK(decoded.GetHash() == child.GetHash());
+        BOOST_CHECK(decoded.HasWitness() == (flags == 0));
+    }
+}
+
+BOOST_AUTO_TEST_CASE(mine_across_a_real_parent_checkpoint)
+{
+    const char* archive = std::getenv("ZAP_CHILD_REHEARSAL_ARCHIVE");
+    if (!archive) {
+        BOOST_TEST_MESSAGE("External funded rehearsal archive not supplied");
+        return;
+    }
+    struct IndexDiagnostic {
+        bool prior = fCheckBlockIndex;
+        ~IndexDiagnostic() { fCheckBlockIndex = prior; }
+    } diagnostic;
+    fCheckBlockIndex = false;
+    const auto& params = Params().GetConsensus();
+    const CScript receiver = CScript() << OP_2 << std::vector<unsigned char>(32, 0x52);
+    BOOST_CHECK_THROW(BlockAssembler(Params()).CreateNewBlock(receiver), std::runtime_error);
+    CAutoFile input(fsbridge::fopen(archive, "rb"), SER_DISK, PROTOCOL_VERSION);
+    BOOST_REQUIRE(!input.IsNull());
+    BOOST_REQUIRE(LoadExternalBlockFile(Params(), input.release()));
+    CValidationState loaded;
+    BOOST_REQUIRE(ActivateBestChain(loaded, Params()));
+    BOOST_REQUIRE_EQUAL(chainActive.Height(), params.zapParentHeight);
+    BOOST_REQUIRE(chainActive.Tip()->GetBlockHash() == params.zapParentHash);
+    const auto stats = tableRPC["gettxoutsetinfo"]->actor(JSONRPCRequest());
+    BOOST_CHECK_EQUAL(stats["txouts"].get_int64(), 324426);
+    BOOST_CHECK_EQUAL(stats["hash_serialized_2"].get_str(), "6f6494fc7732b28bbf87f9a75e182a80beb8a053c68986805941bf5ddaee93de");
+    auto block = std::make_shared<CBlock>(BlockAssembler(Params()).CreateNewBlock(receiver)->block);
+    unsigned int extra = 0;
+    IncrementExtraNonce(block.get(), chainActive.Tip(), extra);
+    BOOST_CHECK(block->hashPrevBlock == params.zapParentHash);
+    BOOST_CHECK(params.IsZapHeader(block->nVersion));
+    BOOST_CHECK_EQUAL(block->nBits, 0x1f03ffffU);
+    BOOST_CHECK(block->vtx[0]->HasExpectedDomain(params, params.zapParentHeight + 1));
+    BOOST_CHECK(block->vtx[0]->vout[0].scriptPubKey == receiver);
+    BOOST_CHECK_EQUAL(block->vtx[0]->GetValueOut(), GetBlockSubsidy(params.zapParentHeight + 1, params));
+    {
+        LOCK(cs_main);
+        CBlock wrong(*block);
+        wrong.nVersion = 4;
+        CValidationState header;
+        BOOST_CHECK(!TestBlockValidity(header, Params(), wrong, chainActive.Tip(), false, false));
+        BOOST_CHECK_EQUAL(header.GetRejectReason(), "wrong-zap-block-version");
+        CMutableTransaction tx(*block->vtx[0]);
+        tx.zapDomain.clear();
+        wrong = *block;
+        wrong.vtx[0] = MakeTransactionRef(std::move(tx));
+        CValidationState domain;
+        BOOST_CHECK(!TestBlockValidity(domain, Params(), wrong, chainActive.Tip(), false, false));
+        BOOST_CHECK_EQUAL(domain.GetRejectReason(), "wrong-transaction-domain");
+    }
+    while (block->nNonce < 1000000U && !CheckHeaderProofOfWork(*block, params)) ++block->nNonce;
+    BOOST_REQUIRE(block->nNonce < 1000000U);
+    BOOST_REQUIRE(ProcessNewBlock(Params(), block, true, nullptr));
+    BOOST_REQUIRE_EQUAL(chainActive.Height(), params.zapParentHeight + 1);
+    BOOST_REQUIRE(chainActive.Tip()->GetBlockHash() == block->GetHash());
+    Coin reward;
+    BOOST_REQUIRE(pcoinsTip->GetCoin(COutPoint(block->vtx[0]->GetHash(), 0), reward));
+    BOOST_CHECK(reward.IsCoinBase());
+    BOOST_CHECK(reward.out.scriptPubKey == receiver);
+    BOOST_CHECK_EQUAL(reward.out.nValue, GetBlockSubsidy(chainActive.Height(), params));
+    CBlock readBack;
+    BOOST_CHECK(ReadBlockFromDisk(readBack, chainActive.Tip(), params));
+    BOOST_CHECK(readBack.GetHash() == block->GetHash());
+    {
+        LOCK(cs_main);
+        CValidationState protectedParent;
+        BOOST_CHECK(!InvalidateBlock(protectedParent, Params(), chainActive[params.zapParentHeight]));
+        BOOST_CHECK_EQUAL(protectedParent.GetRejectReason(), "cannot-invalidate-zap-parent");
+        CValidationState detach;
+        auto* child = chainActive.Tip();
+        BOOST_REQUIRE(InvalidateBlock(detach, Params(), child));
+        BOOST_REQUIRE(chainActive.Tip()->GetBlockHash() == params.zapParentHash);
+        BOOST_REQUIRE(ResetBlockFailureFlags(child));
+    }
+    CValidationState restored;
+    BOOST_REQUIRE(ActivateBestChain(restored, Params()));
+    BOOST_CHECK(chainActive.Tip()->GetBlockHash() == block->GetHash());
+    BOOST_TEST_MESSAGE("Isolated ZAP rehearsal first child " << block->GetHash().GetHex());
+}
+
+BOOST_AUTO_TEST_CASE(inherited_witness_rules_and_signature_cost)
+{
+    const int cutoff = Params().GetConsensus().zapParentHeight;
+    const unsigned int flags = SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQREGTEST;
+    const CScript script = CScript() << OP_2 << std::vector<unsigned char>(32, 0x41);
+    CMutableTransaction draft;
+    draft.SetZapDomain(Params().GetConsensus().zapChainId);
+    draft.vin.emplace_back(COutPoint(uint256S("1234"), 0));
+    draft.vout.emplace_back(1000, script);
+    const CTransaction tx(draft);
+    CScriptWitness empty;
+    for (int height : {cutoff, cutoff + 1}) {
+        CCoinsView base;
+        CCoinsViewCache inputs(&base);
+        inputs.AddCoin(draft.vin[0].prevout, Coin(CTxOut(2000, script), height, false), false);
+        ScriptError error;
+        BOOST_CHECK_EQUAL(VerifyScript({}, script, &empty, CoinSpendFlags(flags, height, cutoff),
+                                      TransactionSignatureChecker(&tx, 0, 2000), &error), height == cutoff);
+        BOOST_CHECK_EQUAL(GetTransactionSigOpCost(tx, inputs, flags, cutoff), height == cutoff ? 0 : 64);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(raw_signer_uses_recorded_amount)
+{
+    const auto& params = Params().GetConsensus();
+    CKey key;
+    key.MakeNewKey(true);
+    const CScript source = GetScriptForDestination(key.GetPubKey().GetID());
+    CMutableTransaction draft;
+    draft.SetZapDomain(params.zapChainId);
+    const COutPoint prev(uint256S("04"), 0);
+    draft.vin.emplace_back(prev);
+    draft.vout.emplace_back(6500, source);
+    LOCK(cs_main);
+    pcoinsTip->AddCoin(prev, Coin(CTxOut(7500, source), params.zapParentHeight, false), false);
+    UniValue description(UniValue::VOBJ);
+    description.pushKV("txid", prev.hash.GetHex());
+    description.pushKV("vout", 0);
+    description.pushKV("scriptPubKey", HexStr(source));
+    const auto sign = [&](const UniValue& output) {
+        JSONRPCRequest request;
+        request.params = UniValue(UniValue::VARR);
+        request.params.push_back(EncodeHexTx(CTransaction(draft)));
+        UniValue previous(UniValue::VARR), keys(UniValue::VARR);
+        previous.push_back(output);
+        keys.push_back(CBitcoinSecret(key).ToString());
+        request.params.push_back(previous);
+        request.params.push_back(keys);
+        return tableRPC["signrawtransaction"]->actor(request);
+    };
+    const auto result = sign(description);
+    BOOST_REQUIRE(result["complete"].get_bool());
+    CMutableTransaction decoded;
+    BOOST_REQUIRE(DecodeHexTx(decoded, result["hex"].get_str(), false, true));
+    const CTransaction signedTx(decoded);
+    ScriptError error;
+    BOOST_CHECK(VerifyScript(signedTx.vin[0].scriptSig, source, nullptr, STANDARD_SCRIPT_VERIFY_FLAGS,
+                            TransactionSignatureChecker(&signedTx, 0, 7500), &error));
+    description.pushKV("amount", UniValue(UniValue::VNUM, "0.00007600"));
+    BOOST_CHECK_THROW(sign(description), UniValue);
+}
+
+BOOST_AUTO_TEST_CASE(verify_wallet_signatures_and_change)
+{
+    const char* path = std::getenv("ZAP_CHILD_SIGNING_VECTOR");
+    if (!path) {
+        BOOST_TEST_MESSAGE("External funded wallet vectors not supplied");
+        return;
+    }
+    std::ifstream file(path);
+    BOOST_REQUIRE(file.good());
+    const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    UniValue vectors;
+    BOOST_REQUIRE(vectors.read(bytes));
+    BOOST_REQUIRE_EQUAL(vectors.size(), 3U);
+    const auto publicNetwork = CreateChainParams(CBaseChainParams::ZAP);
+    const auto& params = publicNetwork->GetConsensus();
+    for (unsigned int i = 0; i < vectors.size(); ++i) {
+        const auto& v = vectors[i];
+        CMutableTransaction decoded;
+        BOOST_REQUIRE(DecodeHexTx(decoded, v["raw"].get_str(), false, true));
+        const CTransaction tx(decoded);
+        const auto input = ParseHex(v["script"].get_str());
+        const CScript script(input.begin(), input.end());
+        const auto amount = v["payus"].get_int64();
+        BOOST_REQUIRE_EQUAL(tx.vin.size(), 1U);
+        BOOST_REQUIRE_EQUAL(tx.vout.size(), 2U);
+        BOOST_CHECK_EQUAL(tx.GetHash().GetHex(), v["txid"].get_str());
+        BOOST_CHECK(tx.HasExpectedDomain(params, params.zapParentHeight + 1));
+        BOOST_CHECK(!tx.HasExpectedDomain(Params().GetConsensus(), Params().GetConsensus().zapParentHeight + 1));
+        BOOST_CHECK_EQUAL(tx.vout[0].nValue, 55000);
+        BOOST_CHECK_EQUAL(tx.vout[1].nValue, 144000);
+        BOOST_CHECK(tx.vout[1].scriptPubKey == script);
+        const auto digest = SignatureHash(script, tx, 0, SIGHASH_ALL, amount, SIGVERSION_WITNESS_V0);
+        BOOST_CHECK_EQUAL(HexStr(digest.begin(), digest.end()), v["digest"].get_str());
+        const unsigned int flags = STANDARD_SCRIPT_VERIFY_FLAGS | SCRIPT_VERIFY_PQREGTEST;
+        ScriptError err;
+        BOOST_CHECK(VerifyScript({}, script, &tx.vin[0].scriptWitness, flags, TransactionSignatureChecker(&tx, 0, amount), &err));
+        SignatureData existing;
+        existing.scriptWitness = tx.vin[0].scriptWitness;
+        const auto merged = CombineSignatures(script, TransactionSignatureChecker(&tx, 0, amount), SignatureData(), existing);
+        BOOST_CHECK(merged.scriptWitness.stack == existing.scriptWitness.stack);
+        BOOST_CHECK(!VerifyScript({}, script, &tx.vin[0].scriptWitness, flags, TransactionSignatureChecker(&tx, 0, amount + 1), &err));
+        decoded.zapDomain[1] ^= 1;
+        const CTransaction foreign(decoded);
+        BOOST_CHECK(!VerifyScript({}, script, &foreign.vin[0].scriptWitness, flags, TransactionSignatureChecker(&foreign, 0, amount), &err));
+    }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

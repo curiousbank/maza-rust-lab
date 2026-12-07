@@ -50,6 +50,8 @@ BasicTestingSetup::BasicTestingSetup(const std::string& chainName)
         fCheckBlockIndex = true;
         if (chainName == CBaseChainParams::MAIN || chainName == "maza-parent-rehearsal")
             SelectMazaParentParamsForTest(chainName == "maza-parent-rehearsal");
+        else if (chainName == "zap-child-rehearsal")
+            SelectZapRehearsalParamsForTest();
         else
             SelectParams(chainName);
         noui_connect();

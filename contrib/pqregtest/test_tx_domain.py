@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 from parent_archive import GENESIS
-from protocol import SingleInputSpend, h, h2, u32
+from protocol import SingleInputSpend, ZAP_TX_VERSION, h, h2, u32
 
 
 PIN = bytes.fromhex("00000000000000f35417a67ff0bb5cec6a1c64d13bb1359ae4a03d2c9d44d900")[::-1]
@@ -22,16 +22,16 @@ def fields(tool, dest, base, ref=()):
     return ext, h2(message)
 
 
-def sample_spend():
+def sample_spend(chain_id=None):
     # Synthetic outpoint and destination used only as a byte-encoding fixture.
-    return SingleInputSpend("11" * 32, 700, b"\x51")
+    return SingleInputSpend("11" * 32, 700, b"\x51", chain_id=chain_id)
 
 
 def wire_examples(tool):
     spend = sample_spend()
     dest = lab_id(h(b"private fixture A"))
     ref = (bytes(range(32)).hex(), bytes(range(32, 64)).hex(), "7")
-    ext, digest = fields(tool, dest, spend.digest(b"\x51", 810), ref)
+    ext, digest = fields(tool, dest, sample_spend(dest).base_digest(b"\x51", 810), ref)
     legacy = spend.encode()
     witness = spend.encode([b"\x01"])
     # Insert mandatory base fields before nLockTime, after any input witnesses.
@@ -41,15 +41,15 @@ def wire_examples(tool):
         "source_maza_block": ref[0], "source_maza_txid": ref[1], "source_vout": 7,
         "extension": ext.hex(), "spend_digest": digest.hex(),
         "parent_legacy": legacy.hex(), "parent_witness": witness.hex(),
-        "child_base": (legacy[:4] + b"\x00\x02" + legacy[4:-4] + ext + legacy[-4:]).hex(),
-        "child_witness": (witness[:5] + b"\x03" + witness[6:-4] + ext + witness[-4:]).hex(),
+        "child_base": (u32(ZAP_TX_VERSION) + b"\x00\x02" + legacy[4:-4] + ext + legacy[-4:]).hex(),
+        "child_witness": (u32(ZAP_TX_VERSION) + b"\x00\x03" + witness[6:-4] + ext + witness[-4:]).hex(),
     }
 
 
 def check(tool, openssl):
     dest = lab_id(h(b"private fixture A"))
     alt = lab_id(h(b"private fixture B"))
-    base = sample_spend().digest(b"\x51", 810)
+    base = sample_spend(dest).base_digest(b"\x51", 810)
     block, txid = bytes(range(32)), bytes(range(32, 64))
     ref = (block.hex(), txid.hex(), "7")
     ext, signed = fields(tool, dest, base, ref)
@@ -65,7 +65,7 @@ def check(tool, openssl):
     for value in (ext[:-1], ext + b"\0", bytes([2]) + ext[1:], ext[:33] + b"\x02" + ext[34:]):
         assert not accepts(dest, value)
     assert not accepts(alt, ext)
-    variations = [base, plain_digest, fields(tool, alt, base, ref)[1],
+    variations = [sample_spend().digest(b"\x51", 810), base, plain_digest, fields(tool, alt, base, ref)[1],
                   fields(tool, dest, base, (txid.hex(), txid.hex(), "7"))[1],
                   fields(tool, dest, base, (block.hex(), block.hex(), "7"))[1],
                   fields(tool, dest, base, (block.hex(), txid.hex(), "8"))[1],

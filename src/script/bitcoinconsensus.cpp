@@ -78,7 +78,7 @@ static bool verify_flags(unsigned int flags)
     return (flags & ~(bitcoinconsensus_SCRIPT_FLAGS_VERIFY_ALL | bitcoinconsensus_SCRIPT_FLAGS_VERIFY_PQREGTEST)) == 0;
 }
 
-static int verify_script(const unsigned char *scriptPubKey, unsigned int scriptPubKeyLen, CAmount amount,
+static int verify_script(const unsigned char *scriptPubKey, unsigned int scriptPubKeyLen, CAmount amount, bool amountKnown,
                                     const unsigned char *txTo        , unsigned int txToLen,
                                     unsigned int nIn, unsigned int flags, bitcoinconsensus_error* err)
 {
@@ -88,6 +88,8 @@ static int verify_script(const unsigned char *scriptPubKey, unsigned int scriptP
     try {
         TxInputStream stream(SER_NETWORK, PROTOCOL_VERSION, txTo, txToLen);
         CTransaction tx(deserialize, stream);
+        if (!amountKnown && !tx.zapDomain.empty())
+            return set_error(err, bitcoinconsensus_ERR_AMOUNT_REQUIRED);
         if (nIn >= tx.vin.size())
             return set_error(err, bitcoinconsensus_ERR_TX_INDEX);
         if (GetSerializeSize(tx, SER_NETWORK, PROTOCOL_VERSION) != txToLen)
@@ -108,7 +110,7 @@ int bitcoinconsensus_verify_script_with_amount(const unsigned char *scriptPubKey
                                     unsigned int nIn, unsigned int flags, bitcoinconsensus_error* err)
 {
     CAmount am(amount);
-    return ::verify_script(scriptPubKey, scriptPubKeyLen, am, txTo, txToLen, nIn, flags, err);
+    return ::verify_script(scriptPubKey, scriptPubKeyLen, am, true, txTo, txToLen, nIn, flags, err);
 }
 
 
@@ -121,7 +123,7 @@ int bitcoinconsensus_verify_script(const unsigned char *scriptPubKey, unsigned i
     }
 
     CAmount am(0);
-    return ::verify_script(scriptPubKey, scriptPubKeyLen, am, txTo, txToLen, nIn, flags, err);
+    return ::verify_script(scriptPubKey, scriptPubKeyLen, am, false, txTo, txToLen, nIn, flags, err);
 }
 
 unsigned int bitcoinconsensus_version()

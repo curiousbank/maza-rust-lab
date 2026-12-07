@@ -99,7 +99,8 @@ public:
 
     // Maza: Hive: Check if this block is hivemined
     bool IsHiveMined(const Consensus::Params& consensusParams) const {
-        return !consensusParams.pqRegtest && nNonce == consensusParams.hiveNonceMarker;
+        return !consensusParams.pqRegtest && !consensusParams.IsZapHeader(nVersion) &&
+               nNonce == consensusParams.hiveNonceMarker;
     }
 
     // Maza: MinotaurX+Hive1.2: Get pow type from version bits

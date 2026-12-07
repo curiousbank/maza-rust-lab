@@ -55,7 +55,9 @@ unsigned int GetP2SHSigOpCount(const CTransaction& tx, const CCoinsViewCache& ma
  * @param[out] flags Script verification flags
  * @return Total signature operation cost of tx
  */
-int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags);
+/** New witness v2 locking rules apply only to outputs created after the fork. */
+unsigned int CoinSpendFlags(unsigned int flags, int coinHeight, int zapParentHeight);
+int64_t GetTransactionSigOpCost(const CTransaction& tx, const CCoinsViewCache& inputs, int flags, int zapParentHeight = -1);
 
 /**
  * Check if transaction is final and can be included in a block with the

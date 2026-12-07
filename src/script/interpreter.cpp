@@ -1021,7 +1021,7 @@ uint256 SignatureHash(const CScript& scriptCode, const CTransaction& txTo, unsig
 {
     assert(nIn < txTo.vin.size());
 
-    if (sigversion == SIGVERSION_WITNESS_V0) {
+    if (sigversion == SIGVERSION_WITNESS_V0 || !txTo.zapDomain.empty()) {
         uint256 hashPrevouts;
         uint256 hashSequence;
         uint256 hashOutputs;
@@ -1054,6 +1054,13 @@ uint256 SignatureHash(const CScript& scriptCode, const CTransaction& txTo, unsig
         zap_write_witness_preimage(&preimage, &hasher, WriteWitnessHash);
         uint256 digest;
         hasher.Finalize(digest.begin());
+        if (!txTo.zapDomain.empty()) {
+            static const char tag[] = "QuantumPinball/ZAP/spend/v1";
+            CHashWriter child(SER_GETHASH, 0);
+            child.write(tag, sizeof(tag)); // The protocol tag includes its final NUL.
+            child.write(reinterpret_cast<const char*>(txTo.zapDomain.data()), txTo.zapDomain.size());
+            return (child << digest).GetHash();
+        }
         return digest;
     }
 
@@ -1085,7 +1092,8 @@ bool TransactionSignatureChecker::CheckPQSpend(int profile, const valtype& signa
                                               const CScript& scriptCode) const
 {
     const uint256 digest = SignatureHash(scriptCode, *txTo, nIn, SIGHASH_ALL, amount, SIGVERSION_WITNESS_V0, txdata);
-    return maza_pqregtest_verify(profile, key.data(), key.size(), signature.data(), signature.size(), digest.begin()) == 0;
+    const auto verify = txTo->zapDomain.empty() ? maza_pqregtest_verify : maza_zap_verify;
+    return verify(profile, key.data(), key.size(), signature.data(), signature.size(), digest.begin()) == 0;
 }
 
 bool TransactionSignatureChecker::CheckSig(const std::vector<unsigned char>& vchSigIn, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const

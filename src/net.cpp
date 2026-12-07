@@ -385,7 +385,7 @@ bool IsPQOnionPeer(const std::string& name)
 
 CNode* CConnman::ConnectNode(CAddress addrConnect, const char *pszDest, bool fCountFailure)
 {
-    const bool research = Params().GetConsensus().pqRegtest;
+    const bool research = Params().GetConsensus().UsesZapTransport();
     if (research) {
         const auto peers = gArgs.GetArgs("-pqpeer");
         if (!gArgs.GetBoolArg("-pqtor", false) || !pszDest || !HaveNameProxy() ||
@@ -2205,7 +2205,7 @@ void CConnman::SetNetworkActive(bool active)
 {
     LogPrint(BCLog::NET, "SetNetworkActive: %s\n", active);
 
-    if (active && Params().GetConsensus().pqRegtest && !gArgs.GetBoolArg("-pqtor", false)) return;
+    if (active && Params().GetConsensus().UsesZapTransport() && !gArgs.GetBoolArg("-pqtor", false)) return;
     if (fNetworkActive == active) {
         return;
     }
@@ -2225,7 +2225,7 @@ void CConnman::SetNetworkActive(bool active)
 
 CConnman::CConnman(uint64_t nSeed0In, uint64_t nSeed1In) : nSeed0(nSeed0In), nSeed1(nSeed1In)
 {
-    fNetworkActive = !Params().GetConsensus().pqRegtest || gArgs.GetBoolArg("-pqtor", false);
+    fNetworkActive = !Params().GetConsensus().UsesZapTransport() || gArgs.GetBoolArg("-pqtor", false);
     setBannedIsDirty = false;
     fAddressesInitialized = false;
     nLastNodeId = 0;

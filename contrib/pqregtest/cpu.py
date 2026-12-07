@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from demo import PrivateNode
-from protocol import h
+from protocol import COIN, destination, h
 from rpc import LocalRPC, RpcError, chain_directory
 from segwit_addr import encode
 
@@ -38,8 +38,8 @@ def inspect(node):
 
 
 @contextmanager
-def mining_lock(datadir):
-    with chain_directory(datadir) as directory:
+def mining_lock(datadir, *, funded=False):
+    with chain_directory(datadir, funded=funded) as directory:
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
 
@@ -48,12 +48,21 @@ def mine(node, address, tries):
     state = inspect(node)
     if state["height"] != state["headers"]:
         raise ValueError("wait for the node to validate its known headers")
-    if not node.rpc("validateaddress", address)["isvalid"]:
+    recipient = node.rpc("validateaddress", address)
+    if not recipient["isvalid"]:
         raise ValueError("reward address is invalid for this network")
+    if node.funded and recipient.get("scriptPubKey") != destination(address, funded=True, allow_witness_v0=True).hex():
+        raise ValueError("The node and miner disagree on the ZAP payout script")
     hashes = node.rpc("generatetoaddress", 1, address, tries)
     if not hashes:
         return {"result": "work_budget_exhausted"}
     block = node.rpc("getblockheader", hashes[0])
+    if node.funded:
+        coinbase = node.rpc("getblock", hashes[0], 2)["tx"][0]
+        payouts = [out for out in coinbase["vout"] if out["value"] != 0]
+        if (len(payouts) != 1 or payouts[0]["scriptPubKey"]["hex"] != recipient["scriptPubKey"]
+                or payouts[0]["value"] * COIN < state["rules"]["subsidy_payus"]):
+            raise ValueError("Mined reward differs from the selected ZAP receiver; stop mining")
     return dict(result="mined" if block["confirmations"] > 0 else "stale",
                 height=block["height"], block=hashes[0], bits=block["bits"])
 
@@ -106,7 +115,8 @@ def main():
     for name in ("status", "mine"):
         cmd = commands.add_parser(name)
         cmd.add_argument("--datadir", type=Path, required=True, help="base directory of your own running CPU node")
-        cmd.add_argument("--port", type=positive(65535), default=DEFAULT_RPC)
+        cmd.add_argument("--network", choices=("zapcpu", "zap"), default="zapcpu")
+        cmd.add_argument("--port", type=positive(65535))
         if name == "mine":
             cmd.add_argument("--reward", required=True, help="receiving address on this educational network")
             cmd.add_argument("--tries", type=positive(65536), default=64, help="maximum attempts per work batch")
@@ -116,13 +126,14 @@ def main():
     if args.command == "lab":
         print(json.dumps(lab(args)))
         return
-    node = LocalRPC(args.datadir, args.port)
+    funded = args.network == "zap"
+    node = LocalRPC(args.datadir, args.port or (33443 if funded else DEFAULT_RPC), funded=funded)
     if args.command == "status":
         print(json.dumps(inspect(node)))
         return
     # Lock the existing private chain directory (no wallet or lock file is created).
     node.verify_chain()
-    with mining_lock(args.datadir):
+    with mining_lock(args.datadir, funded=funded):
         for index in range(args.batches):
             if index:
                 time.sleep(args.rest)
