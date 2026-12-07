@@ -30,14 +30,20 @@ def sized(data):
 
 
 class SingleInputSpend:
-    """One input, one payment and an optional signed record. Amounts are payus."""
-    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None):
+    """One input and one payment, optionally with a record or change. Amounts are payus."""
+    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None, change=None):
         self.outpoint = bytes.fromhex(previous_id)[::-1] + u32(vout)
         self.input = self.outpoint + sized(script_sig) + u32(0xffffffff)
         self.outputs = u64(amount) + sized(destination)
         self.output_count = 1
         if record is not None:
             self.outputs += u64(0) + sized(record)
+            self.output_count += 1
+        if change is not None:
+            value, script = change
+            if record is not None or value <= 0:
+                raise ValueError("Change must be positive and belongs to a plain payment")
+            self.outputs += u64(value) + sized(script)
             self.output_count += 1
 
     def encode(self, witness=None):

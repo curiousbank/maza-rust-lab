@@ -41,9 +41,21 @@ FIRST=$(rpc generatetoaddress 101 "$A" | python3 -c 'import json,sys; print(json
 UTXO=$(rpc getblock "$FIRST" 2 | python3 -c 'import json,sys; print(json.load(sys.stdin)["tx"][0]["txid"])')
 ```
 
+### Pay an exact amount
+
+For a plain payment, choose a confirmed coin-only output and enter the amount in payus. One ZAP is 100,000,000 payus. This example prepares exactly one test ZAP for B and returns the remaining value to A after the explicit fee.
+
+```sh
+SIGNED=$(wallet spend --key "$LAB/keys/a.pem" --datadir "$LAB/node" \
+  --txid "$UTXO" --vout 0 --to "$B" --amount-payus 100000000 --fee-payus 50000)
+rpc decoderawtransaction "$SIGNED"
+```
+
+Output 0 is the payment. Output 1 is change to the source key when change is due. If the node's relay policy rejects a small output, choose a suitable input or amount. The wallet keeps the specified payment and fee exact. To submit the reviewed bytes on your private test chain, use `rpc sendrawtransaction "$SIGNED"`. The example below uses the same input, so choose a different one if you submit this payment.
+
 ### Messages and inscriptions
 
-`spend` sends the **whole selected output minus the explicit fee** to one destination. There is no automatic coin selection or change. Omit `--submit` for signed hex you can inspect with `rpc decoderawtransaction`. Include it to submit to the verified local research chain. Public text and file bytes are visible to anyone with the transaction. Use the sealed inbox below for confidential text. Tor protects the transport under its own threat model.
+Without `--amount-payus`, `spend` sends the **whole selected output minus the explicit fee** to one destination. Messages, inscriptions and asset handoffs keep this behavior and their existing output positions. Omit `--submit` for signed hex you can inspect with `rpc decoderawtransaction`. Include it to submit to the verified local research chain. Public text and file bytes are visible to anyone with the transaction. Use the sealed inbox below for confidential text. Tor protects the transport under its own threat model.
 
 ```sh
 TX=$(wallet spend --key "$LAB/keys/a.pem" --datadir "$LAB/node" \

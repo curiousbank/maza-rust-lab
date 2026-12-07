@@ -95,7 +95,10 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         raise ValueError("Selected unspent output must belong to this research key")
     if output.get("coinbase") and output["confirmations"] < 100:
         raise ValueError("Coinbase output is still maturing")
-    value = int(output["value"] * COIN)
+    payus = output["value"] * COIN
+    value = int(payus)
+    if value != payus:
+        raise ValueError("Selected output contains a fractional payu")
     if args.fee_payus >= value:
         raise ValueError("Fee must be smaller than the selected output")
     signal_digest = args.pinball_signal
@@ -114,8 +117,16 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         record = record_script("file", read_file(args.inscribe, MAX_CONTENT), args.media_type.encode("ascii"))
     elif args.sealed:
         record = single_recipient(read_file(args.sealed, MAX_ENVELOPE - 5))
-    spend = SingleInputSpend(args.txid, value - args.fee_payus, destination(args.to), vout=args.vout, record=record)
-    digest = spend.digest(destination(sender), value)
+    available = value - args.fee_payus
+    amount = available if args.amount_payus is None else args.amount_payus
+    if not 1 <= amount <= available:
+        raise ValueError("Payment must fit the selected output after its explicit fee")
+    if args.amount_payus is not None and output["confirmations"] < 1:
+        raise ValueError("An exact payment requires a confirmed input")
+    source_script = destination(sender)
+    change = (available - amount, source_script) if amount < available else None
+    spend = SingleInputSpend(args.txid, amount, destination(args.to), vout=args.vout, record=record, change=change)
+    digest = spend.digest(source_script, value)
     # OpenSSL's one-shot ML-DSA signer needs a seekable digest input.
     with tempfile.NamedTemporaryFile() as message:
         message.write(digest)
@@ -171,6 +182,7 @@ def main():
     pay.add_argument("--to", required=True)
     pay.add_argument("--fee-payus", required=True, type=int)
     payload = pay.add_mutually_exclusive_group()
+    payload.add_argument("--amount-payus", type=int, help="send this exact coin amount and return any change to the source key")
     payload.add_argument("--asset-handoff", type=hex_digest, metavar="SHA256",
                          help="transfer one confirmed PQ carrier and preserve the 1,000-payu minimum after fees")
     payload.add_argument("--pinball-signal", type=hex_digest, metavar="SHA256",
