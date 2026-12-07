@@ -17,7 +17,9 @@ Press **↑** or **+** to start another validator, **↓** or **−** to stop on
 
 ## Test with a second rig
 
-The original public test chain ended at block 564. Public ZAP mining is paused while the new chain’s MAZA history is verified. You can mine disposable coins on your own CPU or test with a friend now.
+The original public ZAP test chain ended at block 564. The funded fork inherits MAZA256 through block 4,510,630 and its child history starts at 4,510,631. The dashboard reports ledger verification, the launch estimate when measurable, and the first block confirmed by both nodes. The commands below mine disposable coins on a separate private network. [Check ZAP launch status](https://maza.cash/#zap)
+
+For a machine-readable status, request `GET https://maza.cash/api/blocks/zap`. During verification, `state` is `prelaunch`, `tip` is null and `blocks` is empty. A numeric `eta` is an estimated Unix timestamp in seconds. A null estimate means the remaining verification time is unknown. After confirmation, `blocks` lists up to eleven recent ZAP headers. A stale or unavailable observation returns HTTP 503.
 
 Use a fresh data directory and an existing Tor SOCKS5 client on loopback. Set `ZAP_TEST_PEER` to the [Tor v3 address your test partner shares with you](pqregtest.md#tor-v3-peering). This starts your node in the foreground:
 
