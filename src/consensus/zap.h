@@ -29,9 +29,10 @@ struct ZapTxReader {
     bool (*input)(void*, const uint8_t*, uint32_t, size_t);
     bool (*output)(void*, int64_t, size_t);
     bool (*witness)(void*, size_t, size_t);
+    bool (*domain)(void*, const uint8_t*, size_t);
 };
-enum class ZapTxReadError : uint8_t { Ok, Stream, NoncanonicalSize, SizeLimit, UnknownFlags };
-ZapTxReadError zap_read_transaction(const ZapTxReader*, bool allow_witness, uint32_t max_size,
+enum class ZapTxReadError : uint8_t { Ok, Stream, NoncanonicalSize, SizeLimit, UnknownFlags, InvalidDomain };
+ZapTxReadError zap_read_transaction(const ZapTxReader*, bool allow_witness, bool child_version, uint32_t max_size,
                                     uint32_t* locktime);
 
 struct ZapWitnessComponents {

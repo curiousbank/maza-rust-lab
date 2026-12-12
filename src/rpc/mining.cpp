@@ -29,6 +29,7 @@
 #include <validationinterface.h>
 #include <warnings.h>
 
+#include <limits>
 #include <memory>
 #include <stdint.h>
 
@@ -163,7 +164,8 @@ UniValue getnetworkhashps(const JSONRPCRequest& request)
     return GetNetworkHashPS(!request.params[0].isNull() ? request.params[0].get_int() : 120, !request.params[1].isNull() ? request.params[1].get_int() : -1, powType);
 }
 
-UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries, bool keepScript)
+UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGenerate, uint64_t nMaxTries,
+                        bool keepScript, const uint256* expectedParent)
 {
     static const int nInnerLoopCount = 0x10000;
     int nHeightEnd = 0;
@@ -172,11 +174,13 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
     {   // Don't keep cs_main locked
         LOCK(cs_main);
         nHeight = chainActive.Height();
+        if (nGenerate < 0 || nGenerate > std::numeric_limits<int>::max() - nHeight)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "Requested block height is out of range");
         nHeightEnd = nHeight+nGenerate;
     }
     unsigned int nExtraNonce = 0;
     UniValue blockHashes(UniValue::VARR);
-    while (nHeight < nHeightEnd)
+    while (nHeight < nHeightEnd && nMaxTries > 0 && !ShutdownRequested())
     {
         std::unique_ptr<CBlockTemplate> pblocktemplate(BlockAssembler(Params()).CreateNewBlock(coinbaseScript->reserveScript));
         if (!pblocktemplate.get())
@@ -184,17 +188,25 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
         CBlock *pblock = &pblocktemplate->block;
         {
             LOCK(cs_main);
+            if (expectedParent && (pblock->hashPrevBlock != *expectedParent || chainActive.Tip()->GetBlockHash() != *expectedParent))
+                break;
             IncrementExtraNonce(pblock, chainActive.Tip(), nExtraNonce);
         }
-        while (nMaxTries > 0 && pblock->nNonce < nInnerLoopCount && !CheckProofOfWork(pblock->GetPoWHash(), pblock->nBits, Params().GetConsensus())) {
+        while (nMaxTries > 0 && pblock->nNonce < nInnerLoopCount && !ShutdownRequested() &&
+               !CheckHeaderProofOfWork(*pblock, Params().GetConsensus())) {
             ++pblock->nNonce;
             --nMaxTries;
         }
-        if (nMaxTries == 0) {
+        if (nMaxTries == 0 || ShutdownRequested()) {
             break;
         }
         if (pblock->nNonce == nInnerLoopCount) {
             continue;
+        }
+        if (expectedParent) {
+            LOCK(cs_main);
+            if (chainActive.Tip()->GetBlockHash() != *expectedParent)
+                break;
         }
         std::shared_ptr<const CBlock> shared_pblock = std::make_shared<const CBlock>(*pblock);
         if (!ProcessNewBlock(Params(), shared_pblock, true, nullptr))
@@ -213,14 +225,15 @@ UniValue generateBlocks(std::shared_ptr<CReserveScript> coinbaseScript, int nGen
 
 UniValue generatetoaddress(const JSONRPCRequest& request)
 {
-    if (request.fHelp || request.params.size() < 2 || request.params.size() > 3)
+    if (request.fHelp || request.params.size() < 2 || request.params.size() > 4)
         throw std::runtime_error(
-            "generatetoaddress nblocks address (maxtries)\n"
+            "generatetoaddress nblocks address ( maxtries expectedparent )\n"
             "\nMine blocks immediately to a specified address (before the RPC call returns)\n"
             "\nArguments:\n"
             "1. nblocks      (numeric, required) How many blocks are generated immediately.\n"
             "2. address      (string, required) The address to send the newly generated maza to.\n"
             "3. maxtries     (numeric, optional) How many iterations to try (default = 1000000).\n"
+            "4. expectedparent (string, optional) Mine one block on this exact parent. A stale template returns an empty array.\n"
             "\nResult:\n"
             "[ blockhashes ]     (array) hashes of blocks generated\n"
             "\nExamples:\n"
@@ -229,12 +242,14 @@ UniValue generatetoaddress(const JSONRPCRequest& request)
         );
 
     int nGenerate = request.params[0].get_int();
-    uint64_t nMaxTries = 1000000;
+    int64_t nMaxTries = 1000000;
     if (!request.params[2].isNull()) {
-        nMaxTries = request.params[2].get_int();
+        nMaxTries = request.params[2].get_int64();
     }
+    if (nMaxTries < 0 || nMaxTries > 1000000)
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "maxtries must be between 0 and 1000000");
 
-    CTxDestination destination = DecodeDestination(request.params[1].get_str());
+    CTxDestination destination = DecodePaymentDestination(request.params[1].get_str());
     if (!IsValidDestination(destination)) {
         throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Error: Invalid address");
     }
@@ -242,6 +257,12 @@ UniValue generatetoaddress(const JSONRPCRequest& request)
     std::shared_ptr<CReserveScript> coinbaseScript = std::make_shared<CReserveScript>();
     coinbaseScript->reserveScript = GetScriptForDestination(destination);
 
+    if (!request.params[3].isNull()) {
+        if (nGenerate != 1)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "An expected parent requires exactly one block");
+        const uint256 parent = ParseHashV(request.params[3], "expectedparent");
+        return generateBlocks(coinbaseScript, 1, nMaxTries, false, &parent);
+    }
     return generateBlocks(coinbaseScript, nGenerate, nMaxTries, false);
 }
 
@@ -625,7 +646,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     pblock->nNonce = 0;
 
     // NOTE: If at some point we support pre-segwit miners post-segwit-activation, this needs to take segwit support into consideration
-    const bool fPreSegWit = (THRESHOLD_ACTIVE != VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_SEGWIT, versionbitscache));
+    const bool fPreSegWit = !IsWitnessEnabled(pindexPrev, consensusParams);
 
     UniValue aCaps(UniValue::VARR); aCaps.push_back("proposal");
 
@@ -682,7 +703,15 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
 
     UniValue aRules(UniValue::VARR);
     UniValue vbavailable(UniValue::VOBJ);
-    for (int j = 0; j < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j) {
+    const bool child = consensusParams.IsZapHeight(pindexPrev->nHeight + 1);
+    if (child) {
+        if (!fSupportsSegwit)
+            throw JSONRPCError(RPC_INVALID_PARAMETER, "ZAP block templates require witness support");
+        aRules.push_back("!segwit");
+        result.push_back(Pair("zaptransactionversion", ZAP_CHILD_TX_VERSION));
+        result.push_back(Pair("zapcoinbasedomain", HexStr(pblock->vtx[0]->zapDomain)));
+    }
+    for (int j = 0; !child && j < (int)Consensus::MAX_VERSION_BITS_DEPLOYMENTS; ++j) {
         Consensus::DeploymentPos pos = Consensus::DeploymentPos(j);
         ThresholdState state = VersionBitsState(pindexPrev, consensusParams, pos, versionbitscache);
         switch (state) {
@@ -727,7 +756,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("vbavailable", vbavailable));
     result.push_back(Pair("vbrequired", int(0)));
 
-    if (nMaxVersionPreVB >= 2) {
+    if (!child && nMaxVersionPreVB >= 2) {
         // If VB is supported by the client, nMaxVersionPreVB is -1, so we won't get here
         // Because BIP 34 changed how the generation transaction is serialized, we can only use version/force back to v2 blocks
         // This is safe to do [otherwise-]unconditionally only because we are throwing an exception above if a non-force deployment gets activated
@@ -738,7 +767,7 @@ UniValue getblocktemplate(const JSONRPCRequest& request)
     result.push_back(Pair("previousblockhash", pblock->hashPrevBlock.GetHex()));
     result.push_back(Pair("transactions", transactions));
     result.push_back(Pair("coinbaseaux", aux));
-    const CScript prefix = ResearchCoinbasePrefix(pindexPrev->nHeight + 1);
+    const CScript prefix = MiningCoinbasePrefix(pindexPrev->nHeight + 1, Params().GetConsensus());
     result.push_back(Pair("researchcoinbaseprefix", HexStr(prefix.begin(), prefix.end())));
     result.push_back(Pair("coinbasevalue", (int64_t)pblock->vtx[0]->vout[0].nValue));
     result.push_back(Pair("longpollid", chainActive.Tip()->GetBlockHash().GetHex() + i64tostr(nTransactionsUpdatedLast)));
@@ -1071,6 +1100,8 @@ static UniValue getcpuinfo(const JSONRPCRequest& request)
     const int height = request.params.empty() ? chainActive.Height() + 1 : request.params[0].get_int();
     if (height < 1) throw JSONRPCError(RPC_INVALID_PARAMETER, "Height must be positive");
     const auto& params = Params().GetConsensus();
+    if (params.IsZapNetwork() && !params.IsZapHeight(height))
+        throw JSONRPCError(RPC_INVALID_PARAMETER, "This height belongs to MAZA parent history");
     UniValue result(UniValue::VOBJ);
     result.pushKV("chain", Params().NetworkIDString());
     result.pushKV("algorithm", "MinotaurX");
@@ -1107,7 +1138,7 @@ static const CRPCCommand commands[] =
     { "mining",             "submitblock",            &submitblock,            {"hexdata","dummy"} },
 
 
-    { "generating",         "generatetoaddress",      &generatetoaddress,      {"nblocks","address","maxtries"} },
+    { "generating",         "generatetoaddress",      &generatetoaddress,      {"nblocks","address","maxtries","expectedparent"} },
 
     { "util",               "estimatefee",            &estimatefee,            {"nblocks"} },
     { "util",               "estimatesmartfee",       &estimatesmartfee,       {"conf_target", "estimate_mode"} },

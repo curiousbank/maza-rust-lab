@@ -8,7 +8,7 @@ import os
 import re
 import stat
 
-from protocol import GENESIS
+from protocol import GENESIS, ZAP_CHAIN_ID, ZAP_PARENT_GENESIS, ZAP_PARENT_HEIGHT, ZAP_PARENT_HASH
 
 
 RESEARCH_CHAIN = "zapcpu"
@@ -51,11 +51,11 @@ def open_directory(path, *, dir_fd=None):
 
 
 @contextmanager
-def chain_directory(datadir):
+def chain_directory(datadir, *, funded=False):
     """Open this network's fixed directory relative to the validated data directory."""
     base = open_directory(datadir)
     try:
-        chain = open_directory(RESEARCH_CHAIN, dir_fd=base)
+        chain = open_directory("zap" if funded else RESEARCH_CHAIN, dir_fd=base)
         try:
             yield chain
         finally:
@@ -64,8 +64,8 @@ def chain_directory(datadir):
         os.close(base)
 
 
-def research_cookie(datadir):
-    with chain_directory(datadir) as directory:
+def research_cookie(datadir, *, funded=False):
+    with chain_directory(datadir, funded=funded) as directory:
         cookie = private_bytes(".cookie", 75, dir_fd=directory)
     if not re.fullmatch(rb"__cookie__:[0-9a-f]{64}", cookie):
         raise ValueError("Invalid research RPC cookie")
@@ -73,18 +73,27 @@ def research_cookie(datadir):
 
 
 class LocalRPC:
-    def __init__(self, data, port):
+    def __init__(self, data, port, *, funded=False):
         self.data = data
         self.port = port
+        self.funded = funded
 
     def verify_chain(self):
         info = self.rpc("getblockchaininfo")
+        if self.funded:
+            if (info.get("chain") != "zap" or info.get("chainid") != ZAP_CHAIN_ID.hex()
+                    or info.get("parentheight") != ZAP_PARENT_HEIGHT or info.get("parenthash") != ZAP_PARENT_HASH
+                    or type(info.get("blocks")) is not int or info["blocks"] < ZAP_PARENT_HEIGHT
+                    or self.rpc("getblockhash", 0) != ZAP_PARENT_GENESIS
+                    or self.rpc("getblockhash", ZAP_PARENT_HEIGHT) != ZAP_PARENT_HASH):
+                raise ValueError("Expected the funded ZAP chain with the verified MAZA opening checkpoint")
+            return info
         if info["chain"] != RESEARCH_CHAIN or self.rpc("getblockhash", 0) != GENESIS:
             raise ValueError("Expected the MAZA PQ research chain")
         return info
 
     def rpc(self, method, *params):
-        auth = "Basic " + base64.b64encode(research_cookie(self.data)).decode("ascii")
+        auth = "Basic " + base64.b64encode(research_cookie(self.data, funded=self.funded)).decode("ascii")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
             conn.request("POST", "/", json.dumps(dict(method=method, params=params, id=1)),

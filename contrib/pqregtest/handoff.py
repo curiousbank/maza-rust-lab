@@ -1,5 +1,5 @@
 """Read-only verification of a registered ZAP carrier handoff."""
-from protocol import COIN, destination, record_script
+from protocol import COIN, ZAP_PARENT_HEIGHT, destination, record_script
 
 
 # The first Pinball asset experiment uses one logical unit with enough coin in
@@ -22,10 +22,15 @@ class ConfirmedBlocks:
         self.height = self.oldest["height"]
         self.heights = {tip: self.height}
 
-    def require(self, block):
+    def require(self, block, *, funded=False):
         height = self.heights.get(block)
         if height is None:
-            height = self.node.rpc("getblockheader", block)["height"]
+            header = self.node.rpc("getblockheader", block)
+            if header["hash"] != block:
+                raise ValueError("Unexpected header for the requested block")
+            height = header["height"]
+        if funded and height <= ZAP_PARENT_HEIGHT:
+            raise ValueError("A funded ML-DSA carrier must originate after the ZAP split")
         if self.height - height + 1 < self.confirmations:
             raise ValueError("Insufficient confirmation depth at the observed tip")
         while self.oldest["height"] > height:
@@ -40,7 +45,7 @@ class ConfirmedBlocks:
 
 
 def verify_handoff(node, *, txid, block, previous_txid, previous_block, previous_owner,
-                   previous_vout, to, envelope_sha256, confirmations=6):
+                   previous_vout, to, envelope_sha256, confirmations=6, funded=False):
     """Check one historical transition from a Pinball-registered outpoint."""
     if previous_vout < 0 or confirmations < 1:
         raise ValueError("Choose a nonnegative output index and at least one confirmation")
@@ -50,13 +55,16 @@ def verify_handoff(node, *, txid, block, previous_txid, previous_block, previous
         if (tx["txid"] != txid or tx.get("blockhash") != block or tx.get("in_active_chain") is not True
                 or tx.get("confirmations", 0) < confirmations):
             raise ValueError("Both transactions must be confirmed on the active ZAP chain")
+        if funded:
+            checkpoint.require(block, funded=True)
         return tx
 
     def matches_carrier(out, owner):
-        return (out["scriptPubKey"]["hex"] == destination(owner).hex()
+        return (out["scriptPubKey"]["hex"] == destination(owner, funded=funded).hex()
                 and out["value"] * COIN >= ASSET_CARRIER_MIN)
 
     tip = node.rpc("getbestblockhash")
+    checkpoint = ConfirmedBlocks(node, tip, confirmations) if funded else None
     previous = confirmed(previous_txid, previous_block)
     if (previous_vout >= len(previous["vout"])
             or not matches_carrier(previous["vout"][previous_vout], previous_owner)):

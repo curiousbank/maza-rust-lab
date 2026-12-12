@@ -49,6 +49,21 @@ int maza_pqregtest_valid_sizes(int profile, size_t key_size, size_t signature_si
     }
 }
 
+int maza_zap_verify(int profile, const unsigned char *key, size_t key_size,
+                    const unsigned char *signature, size_t signature_size, const unsigned char *digest)
+{
+    static const unsigned char ctx44[] = "QuantumPinball/ZAP/ML-DSA/44/v1";
+    static const unsigned char ctx65[] = "QuantumPinball/ZAP/ML-DSA/65/v1";
+    static const unsigned char ctx87[] = "QuantumPinball/ZAP/ML-DSA/87/v1";
+    if (!maza_pqregtest_valid_sizes(profile, key_size, signature_size)) return -1;
+    switch (profile) {
+    case 44: return maza_mldsa44_verify(signature, digest, 32, ctx44, sizeof(ctx44) - 1, key);
+    case 65: return maza_mldsa65_verify(signature, digest, 32, ctx65, sizeof(ctx65) - 1, key);
+    case 87: return maza_mldsa87_verify(signature, digest, 32, ctx87, sizeof(ctx87) - 1, key);
+    default: return -1;
+    }
+}
+
 int maza_pqregtest_verify(int profile, const unsigned char *key, size_t key_size,
                           const unsigned char *signature, size_t signature_size,
                           const unsigned char *digest)

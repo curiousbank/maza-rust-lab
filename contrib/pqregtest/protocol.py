@@ -10,6 +10,11 @@ from segwit_addr import CHARSET, bech32_polymod, bech32_hrp_expand, convertbits
 
 GENESIS = "0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8"
 CONTEXT = "MAZA/zapcpu/v1/" + GENESIS
+ZAP_PARENT_GENESIS = "00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c"
+ZAP_PARENT_HEIGHT = 4_510_630
+ZAP_PARENT_HASH = "f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be"
+ZAP_CHAIN_ID = bytes.fromhex("3219f15d1402299a6604242d8543ce057895440cf589c9af14ad83a8b95a3051")
+ZAP_TX_VERSION = 0x5a500002
 COIN = 100_000_000
 u32 = struct.Struct("<I").pack
 u64 = struct.Struct("<Q").pack
@@ -31,7 +36,11 @@ def sized(data):
 
 class SingleInputSpend:
     """One input and one payment, optionally with a record or change. Amounts are payus."""
-    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None, change=None):
+    def __init__(self, previous_id, amount, destination, script_sig=b"", vout=0, record=None, change=None, *, chain_id=None):
+        if chain_id is not None and (len(chain_id) != 32 or not any(chain_id)):
+            raise ValueError("A ZAP chain ID must be 32 bytes and cannot be all zero")
+        self.domain = b"" if chain_id is None else b"\x01" + chain_id + b"\x00"
+        self.version = ZAP_TX_VERSION if self.domain else 2
         self.outpoint = bytes.fromhex(previous_id)[::-1] + u32(vout)
         self.input = self.outpoint + sized(script_sig) + u32(0xffffffff)
         self.outputs = u64(amount) + sized(destination)
@@ -48,15 +57,19 @@ class SingleInputSpend:
 
     def encode(self, witness=None):
         body = b"\1" + self.input + bytes([self.output_count]) + self.outputs
-        if witness is None:
-            return u32(2) + body + u32(0)
-        return (u32(2) + b"\0\1" + body + bytes([len(witness)]) +
-                b"".join(sized(x) for x in witness) + u32(0))
+        flags = (2 if self.domain else 0) | int(bool(witness))
+        marker = bytes([0, flags]) if flags else b""
+        stack = bytes([len(witness)]) + b"".join(sized(x) for x in witness) if witness else b""
+        return u32(self.version) + marker + body + stack + self.domain + u32(0)
 
-    def digest(self, prev_script, prev_amount):
-        return h2(u32(2) + h2(self.outpoint) + h2(u32(0xffffffff)) + self.outpoint +
+    def base_digest(self, prev_script, prev_amount):
+        return h2(u32(self.version) + h2(self.outpoint) + h2(u32(0xffffffff)) + self.outpoint +
                   sized(prev_script) + u64(prev_amount) + u32(0xffffffff) +
                   h2(self.outputs) + u32(0) + u32(1))
+
+    def digest(self, prev_script, prev_amount):
+        base = self.base_digest(prev_script, prev_amount)
+        return h2(b"QuantumPinball/ZAP/spend/v1\0" + self.domain + base) if self.domain else base
 
 
 # Profile 65 preserves the first fork's 32-byte v2 witness program and context.
@@ -76,7 +89,9 @@ def spki_prefix(level):
             + bytes([oid]) + b"\x03\x82" + (size+1).to_bytes(2, "big") + b"\x00")
 
 
-def signature_context(level):
+def signature_context(level, *, funded=False):
+    if funded:
+        return f"QuantumPinball/ZAP/ML-DSA/{level}/v1"
     return CONTEXT if level == 65 else f"MAZA/zapcpu/v2/{level}/{GENESIS}"
 
 
@@ -86,10 +101,11 @@ def receiving_program(level, public_key):
     return (b"" if level == 65 else bytes([level])) + h(public_key)
 
 
-def address(program):
+def address(program, *, funded=False):
+    hrp = "zap" if funded else "zapcpu"
     data = [2] + convertbits(program, 8, 5)
-    checksum = bech32_polymod(bech32_hrp_expand("zapcpu") + data + [0]*6) ^ BECH32M
-    return "zapcpu1" + "".join(CHARSET[x] for x in data + [(checksum >> shift) & 31 for shift in range(25, -1, -5)])
+    checksum = bech32_polymod(bech32_hrp_expand(hrp) + data + [0]*6) ^ BECH32M
+    return hrp + "1" + "".join(CHARSET[x] for x in data + [(checksum >> shift) & 31 for shift in range(25, -1, -5)])
 
 
 def pb_address(program, *, test=True):
@@ -120,18 +136,21 @@ def pb_program(text, *, test=True):
     return bytes([first, *tail])
 
 
-def destination(addr):
-    if addr.startswith("pbt"):
-        return b"\x52" + sized(pb_program(addr))
+def destination(addr, *, funded=False, allow_witness_v0=False):
+    if addr.startswith("pb"):
+        return b"\x52" + sized(pb_program(addr, test=not funded))
     if len(addr) > 90 or (addr != addr.lower() and addr != addr.upper()):
         raise ValueError("Invalid research address")
     prefix, sep, data = addr.lower().rpartition("1")
-    if not sep or prefix != "zapcpu" or len(data) < 7 or any(c not in CHARSET for c in data):
-        raise ValueError("Expected a zapcpu research address")
+    if not sep or prefix != ("zap" if funded else "zapcpu") or len(data) < 7 or any(c not in CHARSET for c in data):
+        raise ValueError("Expected an address for the selected ZAP network")
     words = [CHARSET.index(c) for c in data]
-    if words[0] != 2 or bech32_polymod(bech32_hrp_expand(prefix) + words) != BECH32M:
-        raise ValueError("Invalid research address checksum or witness version")
+    checksum = bech32_polymod(bech32_hrp_expand(prefix) + words)
     program = bytes(convertbits(words[1:-6], 5, 8, False) or [])
+    if funded and allow_witness_v0 and words[0] == 0 and checksum == 1 and len(program) in (20, 32):
+        return b"\x00" + sized(program)
+    if words[0] != 2 or checksum != BECH32M:
+        raise ValueError("Invalid research address checksum or witness version")
     if not (len(program) == 32 or (len(program) == 33 and program[0] in (44, 87))):
         raise ValueError("Unknown address profile")
     return b"\x52" + sized(program)

@@ -156,7 +156,7 @@ public:
     std::multimap<CBlockIndex*, CBlockIndex*> mapBlocksUnlinked;
     CBlockIndex *pindexBestInvalid = nullptr;
 
-    bool LoadBlockIndex(const Consensus::Params& consensus_params, CBlockTreeDB& blocktree);
+    bool LoadBlockIndex(const CChainParams& chainparams, CBlockTreeDB& blocktree);
 
     bool ActivateBestChain(CValidationState &state, const CChainParams& chainparams, std::shared_ptr<const CBlock> pblock);
 
@@ -194,7 +194,7 @@ private:
     void CheckBlockIndex(const Consensus::Params& consensusParams);
 
     void InvalidBlockFound(CBlockIndex *pindex, const CValidationState &state);
-    CBlockIndex* FindMostWorkChain();
+    CBlockIndex* FindMostWorkChain(const Consensus::Params& params);
     bool ReceivedBlockTransactions(const CBlock &block, CValidationState& state, CBlockIndex *pindexNew, const CDiskBlockPos& pos, const Consensus::Params& consensusParams);
 
 
@@ -424,6 +424,7 @@ bool CheckSequenceLocks(const CTransaction &tx, int flags, LockPoints* lp, bool 
 
 // Returns the script flags which should be checked for a given block
 static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consensus::Params& chainparams);
+static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev);
 
 static void LimitMempoolSize(CTxMemPool& pool, size_t limit, unsigned long age) {
     int expired = pool.Expire(GetTime() - age);
@@ -558,6 +559,18 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         *pfMissingInputs = false;
     }
 
+    // This profile reconstructs historical UTXOs exclusively from validated blocks.
+    if (chainparams.ParentImportLimit())
+        return state.Invalid(false, REJECT_NONSTANDARD, "parent-history-read-only");
+
+    const auto& consensus = chainparams.GetConsensus();
+    const int nextHeight = chainActive.Height() + 1;
+    const bool pqInputs = consensus.pqRegtest || consensus.IsZapHeight(nextHeight);
+    if (consensus.IsZapNetwork() && !consensus.IsZapHeight(nextHeight))
+        return state.Invalid(false, REJECT_NONSTANDARD, "zap-parent-sync");
+    if (!tx.HasExpectedDomain(consensus, nextHeight))
+        return state.Invalid(false, REJECT_INVALID, "wrong-transaction-domain");
+
     if (!CheckTransaction(tx, state))
         return false; // state filled in by CheckTransaction
 
@@ -687,7 +700,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
             return state.DoS(0, false, REJECT_NONSTANDARD, "bad-witness-nonstandard", true);
 
         int64_t nSigOpsCost = GetTransactionSigOpCost(tx, view, STANDARD_SCRIPT_VERIFY_FLAGS |
-            (chainparams.GetConsensus().pqRegtest ? SCRIPT_VERIFY_PQREGTEST : 0));
+            (pqInputs ? SCRIPT_VERIFY_PQREGTEST : 0), consensus.zapParentHeight);
 
         // nModifiedFees includes any fee deltas from PrioritiseTransaction
         CAmount nModifiedFees = nFees;
@@ -892,7 +905,7 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         }
 
         // Enforce the research rules even under a permissive local mempool policy.
-        if (chainparams.GetConsensus().pqRegtest) {
+        if (pqInputs) {
             scriptVerifyFlags |= SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQREGTEST;
         } else {
             scriptVerifyFlags &= ~SCRIPT_VERIFY_PQREGTEST;
@@ -930,6 +943,8 @@ static bool AcceptToMemoryPoolWorker(const CChainParams& chainparams, CTxMemPool
         // invalid blocks (using TestBlockValidity), however allowing such
         // transactions into the mempool can be exploited as a DoS attack.
         unsigned int currentBlockScriptVerifyFlags = GetBlockScriptFlags(chainActive.Tip(), Params().GetConsensus());
+        if (consensus.IsZapHeight(nextHeight))
+            currentBlockScriptVerifyFlags |= SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQREGTEST;
         if (!CheckInputsFromMempoolAndCache(tx, state, view, pool, currentBlockScriptVerifyFlags, true, txdata))
         {
             // If we're using promiscuousmempoolflags, we may hit this normally
@@ -1122,7 +1137,7 @@ bool ReadBlockFromDisk(CBlock& block, const CDiskBlockPos& pos, const Consensus:
         if (!CheckHiveProof(&block, consensusParams))
             return error("ReadBlockFromDisk: Errors in Hive block header at %s", pos.ToString());
     } else {
-        if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams))
+        if (!CheckHeaderProofOfWork(block, consensusParams))
             return error("ReadBlockFromDisk: Errors in PoW block header at %s", pos.ToString());
     }
 
@@ -1147,7 +1162,7 @@ bool ReadBlockFromDisk(CBlock& block, const CBlockIndex* pindex, const Consensus
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
-    if (consensusParams.pqRegtest)
+    if (consensusParams.pqRegtest || consensusParams.IsZapHeight(nHeight))
         return zap_subsidy(nHeight, consensusParams.nSubsidyHalvingInterval, COIN);
 	CAmount nMinSubsidy = 1 * COIN;
 	CAmount nSubsidy = 5000 * COIN;
@@ -1413,7 +1428,17 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
             // We only use the first 19 bytes of nonce to avoid a second SHA
             // round - giving us 19 + 32 + 4 = 55 bytes (+ 8 + 1 = 64)
             static_assert(55 - sizeof(flags) - 32 >= 128/8, "Want at least 128 bits of nonce for script execution cache");
-            CSHA256().Write(scriptExecutionCacheNonce.begin(), 55 - sizeof(flags) - 32).Write(tx.GetWitnessHash().begin(), 32).Write((unsigned char*)&flags, sizeof(flags)).Finalize(hashCacheEntry.begin());
+            CSHA256 cacheKey;
+            cacheKey.Write(scriptExecutionCacheNonce.begin(), 55 - sizeof(flags) - 32)
+                    .Write(tx.GetWitnessHash().begin(), 32).Write((unsigned char*)&flags, sizeof(flags));
+            const int cutoff = Params().GetConsensus().zapParentHeight;
+            if (cutoff >= 0 && (flags & SCRIPT_VERIFY_PQREGTEST)) {
+                for (const auto& input : tx.vin) {
+                    const unsigned char child = int(inputs.AccessCoin(input.prevout).nHeight) > cutoff;
+                    cacheKey.Write(&child, 1);
+                }
+            }
+            cacheKey.Finalize(hashCacheEntry.begin());
             AssertLockHeld(cs_main); //TODO: Remove this requirement by making CuckooCache not require external locks
             if (scriptExecutionCache.contains(hashCacheEntry, !cacheFullScriptStore)) {
                 return true;
@@ -1431,7 +1456,8 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                 // spent being checked as a part of CScriptCheck.
 
                 // Verify signature
-                CScriptCheck check(coin.out, tx, i, flags, cacheSigStore, &txdata);
+                const auto spendFlags = CoinSpendFlags(flags, coin.nHeight, cutoff);
+                CScriptCheck check(coin.out, tx, i, spendFlags, cacheSigStore, &txdata);
                 if (pvChecks) {
                     pvChecks->push_back(CScriptCheck());
                     check.swap(pvChecks->back());
@@ -1444,7 +1470,7 @@ bool CheckInputs(const CTransaction& tx, CValidationState &state, const CCoinsVi
                         // avoid splitting the network between upgraded and
                         // non-upgraded nodes.
                         CScriptCheck check2(coin.out, tx, i,
-                                flags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS, cacheSigStore, &txdata);
+                                spendFlags & ~STANDARD_NOT_MANDATORY_VERIFY_FLAGS, cacheSigStore, &txdata);
                         if (check2())
                             return state.Invalid(false, REJECT_NONSTANDARD, strprintf("non-mandatory-script-verify-flag (%s)", ScriptErrorString(check.GetScriptError())));
                     }
@@ -1790,11 +1816,11 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex* pindex, const Consens
     }
 
     // Start enforcing BIP68 (sequence locks) and BIP112 (CHECKSEQUENCEVERIFY) using versionbits logic.
-    if (VersionBitsState(pindex->pprev, consensusparams, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (consensusparams.IsZapHeight(pindex->nHeight) || VersionBitsState(pindex->pprev, consensusparams, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
         flags |= SCRIPT_VERIFY_CHECKSEQUENCEVERIFY;
     }
 
-    if (consensusparams.pqRegtest) {
+    if (consensusparams.pqRegtest || consensusparams.IsZapHeight(pindex->nHeight)) {
         flags |= SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQREGTEST;
     }
     // Start enforcing WITNESS rules using versionbits logic.
@@ -1824,13 +1850,47 @@ static int64_t nTimeCallbacks = 0;
 static int64_t nTimeTotal = 0;
 static int64_t nBlocksTotal = 0;
 
-static bool CheckResearchCoinbase(const CBlock& block, int height, CValidationState& state)
+static bool CheckCoinbaseHeight(const CBlock& block, int height, const Consensus::Params& params, CValidationState& state)
 {
-    const CScript expected = ResearchCoinbasePrefix(height);
+    const CScript expected = MiningCoinbasePrefix(height, params);
     const CScript& actual = block.vtx[0]->vin[0].scriptSig;
     if (actual.size() < expected.size() || !std::equal(expected.begin(), expected.end(), actual.begin()))
         return state.DoS(100, false, REJECT_INVALID, "bad-cb-height", false, "block height or research network tag mismatch in coinbase");
     return true;
+}
+
+static bool CheckZapHeaderAtHeight(const CBlockHeader& block, int height, const Consensus::Params& params, CValidationState& state)
+{
+    if (!params.IsZapNetwork()) return true;
+    if (params.IsZapHeader(block.nVersion) != params.IsZapHeight(height))
+        return state.Invalid(false, REJECT_INVALID, "wrong-zap-block-version");
+    if ((height == params.zapParentHeight && block.GetHash() != params.zapParentHash) ||
+        (height == params.zapParentHeight + 1 && block.hashPrevBlock != params.zapParentHash))
+        return state.Invalid(false, REJECT_INVALID, "wrong-zap-parent");
+    return true;
+}
+
+static bool CheckTransactionDomains(const CBlock& block, int height, const Consensus::Params& params, CValidationState& state)
+{
+    for (const auto& tx : block.vtx) {
+        if (!tx->HasExpectedDomain(params, height))
+            return state.Invalid(false, REJECT_INVALID, "wrong-transaction-domain");
+    }
+    return true;
+}
+
+// Once the selected parent header exists, only its ancestors and descendants
+// are eligible. A high-work historical side branch cannot roll back the split.
+static bool OnZapHistory(const CBlockIndex* candidate, const Consensus::Params& params)
+{
+    if (!params.IsZapNetwork()) return true;
+    AssertLockHeld(cs_main);
+    const auto it = mapBlockIndex.find(params.zapParentHash);
+    if (it == mapBlockIndex.end()) return candidate && candidate->nHeight < params.zapParentHeight;
+    const auto* anchor = it->second;
+    if (!candidate || anchor->nHeight != params.zapParentHeight) return false;
+    return candidate->nHeight < anchor->nHeight ? anchor->GetAncestor(candidate->nHeight) == candidate :
+                                                 candidate->GetAncestor(anchor->nHeight) == anchor;
 }
 
 /** Apply the effects of this block (with given index) on the UTXO set represented by coins.
@@ -1844,6 +1904,9 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     // pindex->phashBlock can be null if called by CreateNewBlock/TestBlockValidity
     assert((pindex->phashBlock == nullptr) ||
            (*pindex->phashBlock == block.GetHash()));
+    const auto* cutoff = chainparams.ParentImportLimit();
+    if (cutoff && !cutoff->Allows(pindex->nHeight, block.GetHash()))
+        return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
     int64_t nTimeStart = GetTimeMicros();
 
     // Check it again in case a previous version let a bad block in
@@ -1861,13 +1924,23 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
     // GetAdjustedTime() to go backward).
     if (!CheckBlock(block, state, chainparams.GetConsensus(), !fJustCheck, !fJustCheck))
         return error("%s: Consensus::CheckBlock: %s", __func__, FormatStateMessage(state));
+    const auto& consensus = chainparams.GetConsensus();
+    if (!CheckZapHeaderAtHeight(block, pindex->nHeight, consensus, state)) return false;
+    if (consensus.IsZapHeight(pindex->nHeight)) {
+        if (!ContextualCheckBlock(block, state, consensus, pindex->pprev)) return false;
+        if (block.nBits != GetNextWorkRequired(pindex->pprev, &block, consensus))
+            return state.Invalid(false, REJECT_INVALID, "bad-zap-difficulty");
+    } else if (!CheckTransactionDomains(block, pindex->nHeight, consensus, state)) {
+        return false;
+    }
 
     // verify that the view's current state corresponds to the previous block
     uint256 hashPrevBlock = pindex->pprev == nullptr ? uint256() : pindex->pprev->GetBlockHash();
     assert(hashPrevBlock == view.GetBestBlock());
 
     // Chainstate rebuilds also need the network-tagged coinbase rule.
-    if (pindex->nHeight > 0 && !CheckResearchCoinbase(block, pindex->nHeight, state))
+    if (consensus.pqRegtest && pindex->nHeight > 0 &&
+        !CheckCoinbaseHeight(block, pindex->nHeight, chainparams.GetConsensus(), state))
         return false;
 
     // Special case for the genesis block, skipping connection of its transactions
@@ -1950,7 +2023,7 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
 
     // Start enforcing BIP68 (sequence locks) and BIP112 (CHECKSEQUENCEVERIFY) using versionbits logic.
     int nLockTimeFlags = 0;
-    if (VersionBitsState(pindex->pprev, chainparams.GetConsensus(), Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (consensus.IsZapHeight(pindex->nHeight) || VersionBitsState(pindex->pprev, consensus, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
         nLockTimeFlags |= LOCKTIME_VERIFY_SEQUENCE;
     }
 
@@ -2007,7 +2080,7 @@ bool CChainState::ConnectBlock(const CBlock& block, CValidationState& state, CBl
         // * legacy (always)
         // * p2sh (when P2SH enabled in flags and excludes coinbase)
         // * witness (when witness enabled in flags and excludes coinbase)
-        nSigOpsCost += GetTransactionSigOpCost(tx, view, flags);
+        nSigOpsCost += GetTransactionSigOpCost(tx, view, flags, consensus.zapParentHeight);
         if (nSigOpsCost > MAX_BLOCK_SIGOPS_COST)
             return state.DoS(100, error("ConnectBlock(): too many sigops"),
                              REJECT_INVALID, "bad-blk-sigops");
@@ -2467,7 +2540,7 @@ bool CChainState::ConnectTip(CValidationState& state, const CChainParams& chainp
  * Return the tip of the chain with the most work in it, that isn't
  * known to be invalid (it's however far from certain to be valid).
  */
-CBlockIndex* CChainState::FindMostWorkChain() {
+CBlockIndex* CChainState::FindMostWorkChain(const Consensus::Params& params) {
     do {
         CBlockIndex *pindexNew = nullptr;
 
@@ -2477,6 +2550,10 @@ CBlockIndex* CChainState::FindMostWorkChain() {
             if (it == setBlockIndexCandidates.rend())
                 return nullptr;
             pindexNew = *it;
+        }
+        if (!OnZapHistory(pindexNew, params)) {
+            setBlockIndexCandidates.erase(pindexNew);
+            continue;
         }
 
         // Check whether all blocks on the path between the currently active chain and the candidate are valid.
@@ -2542,6 +2619,10 @@ bool CChainState::ActivateBestChainStep(CValidationState& state, const CChainPar
     AssertLockHeld(cs_main);
     const CBlockIndex *pindexOldTip = chainActive.Tip();
     const CBlockIndex *pindexFork = chainActive.FindFork(pindexMostWork);
+    const auto& consensus = chainparams.GetConsensus();
+    if (consensus.IsZapNetwork() && pindexOldTip && pindexOldTip->nHeight >= consensus.zapParentHeight &&
+        (!pindexFork || pindexFork->nHeight < consensus.zapParentHeight))
+        return state.Invalid(false, REJECT_INVALID, "cannot-reorganize-zap-parent");
 
     // Disconnect active blocks which are no longer in the best chain.
     bool fBlocksDisconnected = false;
@@ -2672,7 +2753,7 @@ bool CChainState::ActivateBestChain(CValidationState &state, const CChainParams&
 
             CBlockIndex *pindexOldTip = chainActive.Tip();
             if (pindexMostWork == nullptr) {
-                pindexMostWork = FindMostWorkChain();
+                pindexMostWork = FindMostWorkChain(chainparams.GetConsensus());
             }
 
             // Whether we have anything to do at all.
@@ -2766,6 +2847,10 @@ bool PreciousBlock(CValidationState& state, const CChainParams& params, CBlockIn
 bool CChainState::InvalidateBlock(CValidationState& state, const CChainParams& chainparams, CBlockIndex *pindex)
 {
     AssertLockHeld(cs_main);
+    const auto& consensus = chainparams.GetConsensus();
+    if (consensus.IsZapNetwork() && pindex->nHeight <= consensus.zapParentHeight &&
+        chainActive.Height() >= consensus.zapParentHeight && chainActive.Contains(pindex))
+        return state.Invalid(false, REJECT_INVALID, "cannot-invalidate-zap-parent");
 
     // We first disconnect backwards and then mark the blocks as invalid.
     // This prevents a case where pruned nodes may fail to invalidateblock
@@ -2889,7 +2974,10 @@ CBlockIndex* CChainState::AddToBlockIndex(const CBlockHeader& block)
     pindexNew->nTimeMax = (pindexNew->pprev ? std::max(pindexNew->pprev->nTimeMax, pindexNew->nTime) : pindexNew->nTime);
     pindexNew->nChainWork = (pindexNew->pprev ? pindexNew->pprev->nChainWork : 0) + GetBlockProof(*pindexNew);
     pindexNew->RaiseValidity(BLOCK_VALID_TREE);
-    if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindexNew->nChainWork)
+    const auto& consensus = Params().GetConsensus();
+    const bool newAnchor = consensus.IsZapNetwork() && hash == consensus.zapParentHash;
+    if (pindexBestHeader == nullptr || pindexBestHeader->nChainWork < pindexNew->nChainWork ||
+        (newAnchor && !OnZapHistory(pindexBestHeader, consensus)))
         pindexBestHeader = pindexNew;
 
     setDirtyBlockIndex.insert(pindexNew);
@@ -3038,7 +3126,7 @@ static bool CheckBlockHeader(const CBlockHeader& block, CValidationState& state,
 {
     // Maza: Hive: Check PoW or Hive work depending on blocktype
     if (fCheckPOW && !block.IsHiveMined(consensusParams)) {
-        if (!CheckProofOfWork(block.GetPoWHash(), block.nBits, consensusParams))
+        if (!CheckHeaderProofOfWork(block, consensusParams))
             return state.DoS(50, false, REJECT_INVALID, "high-hash", false, "proof of work failed");
     }
 
@@ -3116,6 +3204,7 @@ bool CheckBlock(const CBlock& block, CValidationState& state, const Consensus::P
 bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
 {
     LOCK(cs_main);
+    if (pindexPrev && params.IsZapHeight(pindexPrev->nHeight + 1)) return true;
     return (VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_SEGWIT, versionbitscache) == THRESHOLD_ACTIVE);
 }
 
@@ -3124,11 +3213,17 @@ bool IsWitnessEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& pa
 
 
 // Maza: MinotaurX+Hive1.2: Check if MinotaurX is activated at given point
-bool IsMinotaurXEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+bool IsParentMinotaurXEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
 {
     LOCK(cs_main);
-    if (params.pqRegtest) return false; // CPU networks always use single-algorithm DGW.
+    if (params.pqRegtest) return false;
     return (VersionBitsState(pindexPrev, params, Consensus::DEPLOYMENT_MINOTAURX, versionbitscache) == THRESHOLD_ACTIVE);
+}
+
+bool IsMinotaurXEnabled(const CBlockIndex* pindexPrev, const Consensus::Params& params)
+{
+    if (pindexPrev && params.IsZapHeight(pindexPrev->nHeight + 1)) return false;
+    return IsParentMinotaurXEnabled(pindexPrev, params);
 }
 
 // Maza: Hive: Get the well-rooted deterministic random string (see whitepaper section 4.1)
@@ -3258,9 +3353,21 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
 {
     assert(pindexPrev != nullptr);
     const int nHeight = pindexPrev->nHeight + 1;
+    const auto* cutoff = params.ParentImportLimit();
+    if (cutoff && !cutoff->Allows(nHeight, block.GetHash()))
+        return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
 
     // Maza: Hive: Check appropriate Hive or PoW target
     const Consensus::Params& consensusParams = params.GetConsensus();
+    if (!CheckZapHeaderAtHeight(block, nHeight, consensusParams, state)) return false;
+    if (consensusParams.IsZapNetwork() && nHeight < consensusParams.zapParentHeight) {
+        const auto anchor = mapBlockIndex.find(consensusParams.zapParentHash);
+        if (anchor != mapBlockIndex.end()) {
+            const auto* ancestor = anchor->second->GetAncestor(nHeight);
+            if (!ancestor || ancestor->GetBlockHash() != block.GetHash())
+                return state.Invalid(false, REJECT_INVALID, "outside-zap-parent-ancestry");
+        }
+    }
     if (block.IsHiveMined(consensusParams)) {
         if (block.nBits != GetNextHiveWorkRequired(pindexPrev, consensusParams))
             return state.DoS(100, false, REJECT_INVALID, "bad-hive-diffbits", false, "incorrect hive difficulty in block");
@@ -3334,10 +3441,11 @@ static bool ContextualCheckBlockHeader(const CBlockHeader& block, CValidationSta
 static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, const Consensus::Params& consensusParams, const CBlockIndex* pindexPrev)
 {
     const int nHeight = pindexPrev == nullptr ? 0 : pindexPrev->nHeight + 1;
+    if (!CheckTransactionDomains(block, nHeight, consensusParams, state)) return false;
 
     // Start enforcing BIP113 (Median Time Past) using versionbits logic.
     int nLockTimeFlags = 0;
-    if (VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (consensusParams.IsZapHeight(nHeight) || VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_CSV, versionbitscache) == THRESHOLD_ACTIVE) {
         nLockTimeFlags |= LOCKTIME_MEDIAN_TIME_PAST;
     }
 
@@ -3353,9 +3461,9 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     }
 
     // Enforce rule that the coinbase starts with serialized block height
-    if (nHeight >= consensusParams.BIP34Height)
+    if (nHeight >= consensusParams.BIP34Height || consensusParams.IsZapHeight(nHeight))
     {
-        if (!CheckResearchCoinbase(block, nHeight, state))
+        if (!CheckCoinbaseHeight(block, nHeight, consensusParams, state))
             return false;
     }
 
@@ -3368,7 +3476,7 @@ static bool ContextualCheckBlock(const CBlock& block, CValidationState& state, c
     //   {0xaa, 0x21, 0xa9, 0xed}, and the following 32 bytes are SHA256^2(witness root, witness nonce). In case there are
     //   multiple, the last one is used.
     bool fHaveWitness = false;
-    if (VersionBitsState(pindexPrev, consensusParams, Consensus::DEPLOYMENT_SEGWIT, versionbitscache) == THRESHOLD_ACTIVE) {
+    if (IsWitnessEnabled(pindexPrev, consensusParams)) {
         int commitpos = GetWitnessCommitmentIndex(block);
         if (commitpos != -1) {
             bool malleated = false;
@@ -3421,6 +3529,10 @@ bool CChainState::AcceptBlockHeader(const CBlockHeader& block, CValidationState&
         if (miSelf != mapBlockIndex.end()) {
             // Block header is already known.
             pindex = miSelf->second;
+            if (!CheckZapHeaderAtHeight(block, pindex->nHeight, chainparams.GetConsensus(), state)) return false;
+            const auto* cutoff = chainparams.ParentImportLimit();
+            if (cutoff && !cutoff->Allows(pindex->nHeight, hash))
+                return state.Invalid(false, REJECT_INVALID, "parent-history-cutoff");
             if (ppindex)
                 *ppindex = pindex;
             if (pindex->nStatus & BLOCK_FAILED_MASK)
@@ -3459,6 +3571,11 @@ bool CChainState::AcceptBlockHeader(const CBlockHeader& block, CValidationState&
     }
     if (pindex == nullptr)
         pindex = AddToBlockIndex(block);
+
+    const auto& consensus = chainparams.GetConsensus();
+    if (consensus.IsZapNetwork() && pindex->GetBlockHash() == consensus.zapParentHash &&
+        chainActive.Tip() && !OnZapHistory(chainActive.Tip(), consensus))
+        return AbortNode(state, "Active history conflicts with the selected ZAP parent. Reimport the verified parent archive into a fresh ZAP data directory.");
 
     if (ppindex)
         *ppindex = pindex;
@@ -3865,9 +3982,9 @@ CBlockIndex * CChainState::InsertBlockIndex(const uint256& hash)
     return pindexNew;
 }
 
-bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlockTreeDB& blocktree)
+bool CChainState::LoadBlockIndex(const CChainParams& chainparams, CBlockTreeDB& blocktree)
 {
-    if (!blocktree.LoadBlockIndexGuts(consensus_params, [this](const uint256& hash){ return this->InsertBlockIndex(hash); }))
+    if (!blocktree.LoadBlockIndexGuts(chainparams.GetConsensus(), [this](const uint256& hash){ return this->InsertBlockIndex(hash); }))
         return false;
 
     boost::this_thread::interruption_point();
@@ -3875,9 +3992,17 @@ bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlo
     // Calculate nChainWork
     std::vector<std::pair<int, CBlockIndex*> > vSortedByHeight;
     vSortedByHeight.reserve(mapBlockIndex.size());
+    const auto* cutoff = chainparams.ParentImportLimit();
     for (const std::pair<uint256, CBlockIndex*>& item : mapBlockIndex)
     {
         CBlockIndex* pindex = item.second;
+        if (cutoff && !cutoff->Allows(pindex->nHeight, item.first))
+            return error("Stored parent block header is outside the selected cutoff");
+        if (chainparams.GetConsensus().IsZapNetwork()) {
+            CValidationState state;
+            if (!CheckZapHeaderAtHeight(pindex->GetBlockHeader(), pindex->nHeight, chainparams.GetConsensus(), state))
+                return error("Stored block is outside the selected ZAP fork");
+        }
         vSortedByHeight.push_back(std::make_pair(pindex->nHeight, pindex));
     }
     sort(vSortedByHeight.begin(), vSortedByHeight.end());
@@ -3913,13 +4038,23 @@ bool CChainState::LoadBlockIndex(const Consensus::Params& consensus_params, CBlo
         if (pindex->IsValid(BLOCK_VALID_TREE) && (pindexBestHeader == nullptr || CBlockIndexWorkComparator()(pindexBestHeader, pindex)))
             pindexBestHeader = pindex;
     }
+    const auto& consensus = chainparams.GetConsensus();
+    if (consensus.IsZapNetwork() && pindexBestHeader && !OnZapHistory(pindexBestHeader, consensus)) {
+        pindexBestHeader = nullptr;
+        for (const auto& entry : vSortedByHeight) {
+            auto* index = entry.second;
+            if (index->IsValid(BLOCK_VALID_TREE) && (!pindexBestHeader || CBlockIndexWorkComparator()(pindexBestHeader, index)) &&
+                OnZapHistory(index, consensus))
+                pindexBestHeader = index;
+        }
+    }
 
     return true;
 }
 
 bool static LoadBlockIndexDB(const CChainParams& chainparams)
 {
-    if (!g_chainstate.LoadBlockIndex(chainparams.GetConsensus(), *pblocktree))
+    if (!g_chainstate.LoadBlockIndex(chainparams, *pblocktree))
         return false;
 
     // Load block file info
@@ -3976,6 +4111,12 @@ bool static LoadBlockIndexDB(const CChainParams& chainparams)
 
 bool LoadChainTip(const CChainParams& chainparams)
 {
+    const auto* cutoff = chainparams.ParentImportLimit();
+    if (cutoff && !pcoinsTip->GetBestBlock().IsNull()) {
+        const auto head = mapBlockIndex.find(pcoinsTip->GetBestBlock());
+        if (head == mapBlockIndex.end() || !cutoff->Allows(head->second->nHeight, head->first))
+            return error("Parent history database is outside the selected cutoff");
+    }
     if (chainActive.Tip() && chainActive.Tip()->GetBlockHash() == pcoinsTip->GetBestBlock()) return true;
 
     if (pcoinsTip->GetBestBlock().IsNull() && mapBlockIndex.size() == 1) {
@@ -3992,6 +4133,8 @@ bool LoadChainTip(const CChainParams& chainparams)
     BlockMap::iterator it = mapBlockIndex.find(pcoinsTip->GetBestBlock());
     if (it == mapBlockIndex.end())
         return false;
+    if (!OnZapHistory(it->second, chainparams.GetConsensus()))
+        return error("Stored chainstate does not belong to the selected ZAP parent");
     chainActive.SetTip(it->second);
 
     g_chainstate.PruneBlockIndexCandidates();
@@ -4137,6 +4280,8 @@ bool CChainState::ReplayBlocks(const CChainParams& params, CCoinsView* view)
     std::vector<uint256> hashHeads = view->GetHeadBlocks();
     if (hashHeads.empty()) return true; // We're already in a consistent state.
     if (hashHeads.size() != 2) return error("ReplayBlocks(): unknown inconsistent state");
+    if (params.ParentImportLimit() || params.GetConsensus().IsZapNetwork())
+        return error("Interrupted parent history import: replay the verified public archive into a fresh database");
 
     uiInterface.ShowProgress(_("Replaying blocks..."), 0, false);
     LogPrintf("Replaying blocks\n");

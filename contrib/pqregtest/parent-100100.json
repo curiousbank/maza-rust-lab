@@ -1,0 +1,10 @@
+{
+  "height": 100100,
+  "bestblock": "0000000000001d1621c7d648171c644e9619d5a6ad9554b28faf3a6ef4041904",
+  "transactions": 221021,
+  "txouts": 324426,
+  "hash_serialized_2": "6f6494fc7732b28bbf87f9a75e182a80beb8a053c68986805941bf5ddaee93de",
+  "total_amount": 500082100.0,
+  "archive_sha256": "7b281c8136d59e2fc3f460906084edc870ec5c72f3fc6231a692840454f3f45c",
+  "archive_bytes": 147790124
+}

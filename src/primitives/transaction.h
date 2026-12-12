@@ -14,6 +14,9 @@
 #include <consensus/params.h>   // Maza: Hive
 
 static const int SERIALIZE_TRANSACTION_NO_WITNESS = 0x40000000;
+// A distinct version disambiguates stripped child transactions from legacy
+// zero-input raw transaction templates. The domain remains part of the txid.
+static constexpr int32_t ZAP_CHILD_TX_VERSION = 0x5a500002;
 
 /** An outpoint - a combination of a transaction hash and an index n into its vout */
 class COutPoint
@@ -202,7 +205,7 @@ inline void SerializeTransaction(const TxType& tx, Stream& s) {
     const bool fAllowWitness = !(s.GetVersion() & SERIALIZE_TRANSACTION_NO_WITNESS);
 
     s << tx.nVersion;
-    unsigned char flags = 0;
+    unsigned char flags = tx.zapDomain.empty() ? 0 : 2;
     // Consistency check
     if (fAllowWitness) {
         /* Check whether witnesses need to be serialized. */
@@ -223,6 +226,8 @@ inline void SerializeTransaction(const TxType& tx, Stream& s) {
             s << tx.vin[i].scriptWitness.stack;
         }
     }
+    if (flags & 2)
+        s.write(reinterpret_cast<const char*>(tx.zapDomain.data()), tx.zapDomain.size());
     s << tx.nLockTime;
 }
 
@@ -251,6 +256,7 @@ public:
     const std::vector<CTxOut> vout;
     const int32_t nVersion;
     const uint32_t nLockTime;
+    const std::vector<unsigned char> zapDomain;
 
 private:
     /** Memory only. */
@@ -304,6 +310,8 @@ public:
         return (vin.size() == 1 && vin[0].prevout.IsNull());
     }
 
+    bool HasExpectedDomain(const Consensus::Params& params, int height) const;
+
     // Maza: Hive: Check if this transaction is a Hivemined coinbase transaction
     // Helper for QT wallet; not used for validation
     bool IsHiveCoinBase() const {
@@ -347,9 +355,11 @@ struct CMutableTransaction
     std::vector<CTxOut> vout;
     int32_t nVersion;
     uint32_t nLockTime;
+    std::vector<unsigned char> zapDomain;
 
     CMutableTransaction();
     CMutableTransaction(const CTransaction& tx);
+    void SetZapDomain(const uint256& id);
 
     template <typename Stream>
     inline void Serialize(Stream& s) const {
@@ -362,6 +372,7 @@ struct CMutableTransaction
         s >> nVersion;
         vin.clear();
         vout.clear();
+        zapDomain.clear();
         ReadTransactionBody(*this, !(s.GetVersion() & SERIALIZE_TRANSACTION_NO_WITNESS), &s,
                             [](void* stream, char* out, size_t size) { static_cast<Stream*>(stream)->read(out, size); });
     }

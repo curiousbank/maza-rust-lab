@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 from protocol import (COIN, MAX_CONTENT, MAX_ENVELOPE, KEY_BYTES, SIGNATURE_BYTES, SingleInputSpend, address, destination,
-                      h, pb_address, receiving_program, record_script, read_record, signature_context, spki_prefix)
+                      h, pb_address, receiving_program, record_script, read_record, signature_context, spki_prefix,
+                      ZAP_CHAIN_ID, ZAP_PARENT_HEIGHT)
 from handoff import ASSET_CARRIER_MIN, verify_handoff
 from rpc import LocalRPC, RpcError, private_bytes
 from sealed import confirmed_message, read_file, seal, single_recipient
@@ -53,7 +54,7 @@ def new_key(exe, path, level, password):
             os.close(parent)
 
 
-def public_identity(exe, encrypted, password):
+def public_identity(exe, encrypted, password, *, funded=False):
     if not encrypted.startswith(b"-----BEGIN ENCRYPTED PRIVATE KEY-----\n"):
         raise ValueError("Expected an encrypted PKCS#8 research key")
     der = openssl(exe, ["pkey", "-passin", "{passfd}", "-pubout", "-outform", "DER"], password, encrypted)
@@ -61,7 +62,7 @@ def public_identity(exe, encrypted, password):
         prefix = spki_prefix(level)
         if len(der) == len(prefix)+size and der.startswith(prefix):
             pub = der[len(prefix):]
-            return level, pub, address(receiving_program(level, pub))
+            return level, pub, address(receiving_program(level, pub), funded=funded)
     raise ValueError("Unsupported public key encoding")
 
 
@@ -91,8 +92,15 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
     if args.vout < 0 or args.fee_payus <= 0:
         raise ValueError("Provide a nonnegative output index and a positive fee in payus")
     output = node.rpc("gettxout", args.txid, args.vout)
-    if not output or output["scriptPubKey"]["hex"] != destination(sender).hex():
+    source_script = destination(sender, funded=node.funded)
+    if not output or output["scriptPubKey"]["hex"] != source_script.hex():
         raise ValueError("Selected unspent output must belong to this research key")
+    if node.funded:
+        tip = node.rpc("getblockheader", output["bestblock"])
+        depth = output["confirmations"]
+        if (tip["hash"] != output["bestblock"] or depth < 1
+                or tip["height"] - depth + 1 <= ZAP_PARENT_HEIGHT):
+            raise ValueError("An ML-DSA input must be confirmed in a ZAP block after the split")
     if output.get("coinbase") and output["confirmations"] < 100:
         raise ValueError("Coinbase output is still maturing")
     payus = output["value"] * COIN
@@ -123,9 +131,10 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         raise ValueError("Payment must fit the selected output after its explicit fee")
     if args.amount_payus is not None and output["confirmations"] < 1:
         raise ValueError("An exact payment requires a confirmed input")
-    source_script = destination(sender)
     change = (available - amount, source_script) if amount < available else None
-    spend = SingleInputSpend(args.txid, amount, destination(args.to), vout=args.vout, record=record, change=change)
+    recipient = destination(args.to, funded=node.funded, allow_witness_v0=args.asset_handoff is None)
+    spend = SingleInputSpend(args.txid, amount, recipient, vout=args.vout,
+                             record=record, change=change, chain_id=ZAP_CHAIN_ID if node.funded else None)
     digest = spend.digest(source_script, value)
     # OpenSSL's one-shot ML-DSA signer needs a seekable digest input.
     with tempfile.NamedTemporaryFile() as message:
@@ -133,7 +142,7 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
         message.flush()
         signature = openssl(args.openssl, ["pkeyutl", "-sign", "-rawin", "-in", message.name,
                                           "-inkey", "/dev/stdin", "-passin", "{passfd}",
-                                          "-pkeyopt", "context-string:" + signature_context(level)], password, encrypted)
+                                          "-pkeyopt", "context-string:" + signature_context(level, funded=node.funded)], password, encrypted)
     if len(signature) != SIGNATURE_BYTES[level]:
         raise ValueError("Unexpected signature size")
     raw = spend.encode([signature, pub]).hex()
@@ -142,6 +151,8 @@ def spend_output(args, node, encrypted, password, level, pub, sender):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--network", choices=("zapcpu", "zap"), default="zapcpu",
+                   help="select the archived laboratory or the funded fork explicitly")
     p.add_argument("--openssl", default="openssl")
     p.add_argument("--passphrase-stdin", action="store_true", help="read from a private pipe instead of prompting")
     p.add_argument("--age", default="age", help="path to a trusted age 1.4+ executable")
@@ -176,8 +187,8 @@ def main():
     for cmd in (new, receive, pay):
         cmd.add_argument("--key", required=True, type=Path)
     for cmd in (pay, read, decrypt, handoff):
-        cmd.add_argument("--datadir", required=True, type=Path, help="explicit parent of the local zapcpu directory")
-        cmd.add_argument("--rpcport", type=int, default=31443)
+        cmd.add_argument("--datadir", required=True, type=Path, help="parent of the selected network directory")
+        cmd.add_argument("--rpcport", type=int, help="local RPC port, default 31443 for zapcpu or 33443 for zap")
         cmd.add_argument("--txid", required=True, type=hex_digest)
     for cmd in (read, decrypt):
         cmd.add_argument("--block", type=hex_digest, help="containing block hash for nodes without a transaction index")
@@ -196,17 +207,18 @@ def main():
     pay.add_argument("--media-type", default="application/octet-stream")
     pay.add_argument("--submit", action="store_true", help="broadcast to the verified local research chain")
     args = p.parse_args()
+    funded = args.network == "zap"
     if args.cmd == "seal":
         print(seal(args.age, args.recipient_file, args.input, args.output, asset_instruction=args.asset_instruction))
         return
     if args.cmd in ("read", "open", "spend", "verify-handoff"):
-        node = LocalRPC(args.datadir, args.rpcport)
+        node = LocalRPC(args.datadir, args.rpcport if args.rpcport is not None else (33443 if funded else 31443), funded=funded)
         node.verify_chain()
     if args.cmd == "verify-handoff":
         receipt = verify_handoff(node, txid=args.txid, block=args.block, previous_txid=args.previous_txid,
                                  previous_block=args.previous_block, previous_owner=args.previous_owner,
                                  previous_vout=args.previous_vout, to=args.to, envelope_sha256=args.envelope_sha256,
-                                 confirmations=args.confirmations)
+                                 confirmations=args.confirmations, funded=funded)
         print(json.dumps(receipt))
         return
     if args.cmd in ("read", "open"):
@@ -252,11 +264,11 @@ def main():
             raise ValueError("Choose profile 65 for the compact PB address")
         new_key(args.openssl, args.key, args.level, password)
     encrypted = private_bytes(args.key, 16384)
-    level, pub, addr = public_identity(args.openssl, encrypted, password)
+    level, pub, addr = public_identity(args.openssl, encrypted, password, funded=funded)
     if args.cmd == "spend":
         print(spend_output(args, node, encrypted, password, level, pub, addr))
     elif args.format == "pb" or (args.format is None and level == 65 and sys.stdout.isatty()):
-        print(pb_address(receiving_program(level, pub)))
+        print(pb_address(receiving_program(level, pub), test=not funded))
     else:
         print(addr)
 

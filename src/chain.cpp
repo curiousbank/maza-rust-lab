@@ -142,6 +142,7 @@ arith_uint256 GetBlockProof(const CBlockIndex& block)
     // as bnTarget+1, it is equal to ((2**256 - bnTarget - 1) / (bnTarget+1)) + 1,
     // or ~bnTarget / (bnTarget+1) + 1.
     arith_uint256 bnTargetScaled = (~bnTarget / (bnTarget + 1)) + 1;
+    if (consensusParams.IsZapHeight(block.nHeight)) return bnTargetScaled;
 
     if (block.GetBlockHeader().IsHiveMined(consensusParams)) {
         assert(block.pprev);
@@ -160,7 +161,7 @@ arith_uint256 GetBlockProof(const CBlockIndex& block)
         bnTargetScaled += (~bnPreviousTarget / (bnPreviousTarget + 1)) + 1;
 
         // Hive 1.1: Enable bonus chainwork for Hive blocks
-        if (IsMinotaurXEnabled(&block, consensusParams)) {
+        if (IsParentMinotaurXEnabled(&block, consensusParams)) {
             if (verbose) {
                 LogPrintf("**** HIVE-1.1: ENABLING BONUS CHAINWORK ON HIVE BLOCK %s\n", block.GetBlockHash().ToString());
                 LogPrintf("**** Initial block chainwork = %s\n", bnTargetScaled.ToString());
@@ -177,7 +178,7 @@ arith_uint256 GetBlockProof(const CBlockIndex& block)
             }
         }
     // Hive 1.1: Enable bonus chainwork for PoW blocks
-    } else if (IsMinotaurXEnabled(&block, consensusParams)) {
+    } else if (IsParentMinotaurXEnabled(&block, consensusParams)) {
         if (verbose) {
             LogPrintf("**** HIVE-1.1: CHECKING FOR BONUS CHAINWORK ON POW BLOCK %s\n", block.GetBlockHash().ToString());
             LogPrintf("**** Initial block chainwork = %s\n", bnTargetScaled.ToString());
@@ -234,11 +235,14 @@ arith_uint256 GetNumHashes(const CBlockIndex& block, POW_TYPE powType)
     if (fNegative || fOverflow || bnTarget == 0 || block.GetBlockHeader().IsHiveMined(Params().GetConsensus()))
         return 0;
 
+    if (Params().GetConsensus().IsZapHeight(block.nHeight))
+        return powType == POW_TYPE_MINOTAURX ? (~bnTarget / (bnTarget + 1)) + 1 : arith_uint256();
+
     // Maza: MinotaurX+Hive1.2: skip the wrong pow type
-    if (IsMinotaurXEnabled(&block, Params().GetConsensus()) && block.GetBlockHeader().GetPoWType() != powType)
+    if (IsParentMinotaurXEnabled(&block, Params().GetConsensus()) && block.GetBlockHeader().GetPoWType() != powType)
         return 0;
     // Maza: MinotaurX+Hive1.2: if you ask for minotaurx hashes before it's enabled, there aren't any!
-    if (!IsMinotaurXEnabled(&block, Params().GetConsensus()) && powType == POW_TYPE_MINOTAURX) 
+    if (!IsParentMinotaurXEnabled(&block, Params().GetConsensus()) && powType == POW_TYPE_MINOTAURX)
         return 0;
  
     // We need to compute 2**256 / (bnTarget+1), but we can't represent 2**256

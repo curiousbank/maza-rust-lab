@@ -410,8 +410,17 @@ int CommandLineRPC(int argc, char *argv[])
                 if (probeError.isObject() && fWait && probeError["code"].get_int() == RPC_IN_WARMUP)
                     throw CConnectionFailed("server in warmup");
                 const UniValue& genesis = find_value(probe, "result");
-                if (!probeError.isNull() || !genesis.isStr() || genesis.get_str() != MAZA_RESEARCH_GENESIS)
-                    throw std::runtime_error("Wrong research network genesis");
+                const bool funded = BaseParams().DataDir() == "zap";
+                if (!probeError.isNull() || !genesis.isStr() ||
+                    genesis.get_str() != (funded ? MAZA_PARENT_GENESIS : MAZA_RESEARCH_GENESIS))
+                    throw std::runtime_error("Wrong ZAP network genesis");
+                if (funded) {
+                    const UniValue identity = CallRPC(&identify, "getblockchaininfo", {});
+                    const UniValue& info = find_value(identity, "result");
+                    if (!info.isObject() || info["chain"].get_str() != "zap" ||
+                        info["chainid"].get_str() != ZAP_PUBLIC_CHAIN_ID)
+                        throw std::runtime_error("RPC endpoint is not the funded ZAP network");
+                }
                 const UniValue reply = CallRPC(rh.get(), method, args);
 
                 // Parse reply

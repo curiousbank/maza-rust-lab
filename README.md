@@ -16,6 +16,8 @@ ZAP inherits the MAZA256 ledger through block **4,510,630**. The first ZAP-only 
 
 The dashboard shows **Preparing to launch** during verification. Its estimated countdown uses measured ledger progress when the remaining work on both nodes can be timed. **Estimating** means there is no reliable launch time yet. Block discovery adds variable time. After confirmation the explorer shows child blocks, and their hashes set the Block Snake course. ZAQ remains available as a read-only archive. [Open the dashboard](https://maza.cash/#zap) · [Run a private test rig](doc/cpu.md#run-a-local-farm) · [Read the asset protocol](doc/pinball-assets.md)
 
+[Quantum Pinball on Pinball](doc/maza-cash.md) describes the proposed MAZA256 split, ZAP receiving addresses, POWOWPAY currency selection and separately funded airdrops.
+
 A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and runs the ZAP CPU network.
 
 The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. One payment can carry a public message, a file, or a message encrypted to a Pinball inbox. Each holds up to 4 KiB of original content. The transaction ID locates it after confirmation. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.

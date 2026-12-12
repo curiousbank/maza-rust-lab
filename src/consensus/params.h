@@ -53,6 +53,15 @@ struct BIP9Deployment {
  */
 struct Params {
     bool pqRegtest = false;
+    // A null ID selects the existing chain rules. Height is the last MAZA block.
+    uint256 zapChainId;
+    uint256 zapParentHash;
+    int zapParentHeight = -1;
+    bool IsZapHeight(int height) const { return zapParentHeight >= 0 && height > zapParentHeight; }
+    static constexpr int32_t ZAP_BLOCK_VERSION = 0x205a0000;
+    bool IsZapHeader(int32_t version) const { return zapParentHeight >= 0 && version == ZAP_BLOCK_VERSION; }
+    bool IsZapNetwork() const { return zapParentHeight >= 0; }
+    bool UsesZapTransport() const { return pqRegtest || IsZapNetwork(); }
     uint256 hashGenesisBlock;
     int nSubsidyHalvingInterval;
     /** Block height at which BIP16 becomes active */
