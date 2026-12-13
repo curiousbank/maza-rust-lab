@@ -146,6 +146,15 @@ def main():
     p.add_argument("--passphrase-stdin", action="store_true", help="read from a private pipe instead of prompting")
     p.add_argument("--age", default="age", help="path to a trusted age 1.4+ executable")
     sub = p.add_subparsers(dest="cmd", required=True)
+    check = sub.add_parser("check-maza", allow_abbrev=False,
+                           help="look up inherited outputs from a MAZA backup on a local ZAP node (read only)")
+    check.add_argument("--wallet-copy", required=True, type=Path, help="private offline backup, never the live wallet.dat")
+    check.add_argument("--datadir", required=True, type=Path, help="parent of the local zap/ node directory")
+    check.add_argument("--rpcport", required=True, type=int)
+    check.add_argument("--funding-tx", type=hex_digest, action="append", default=[],
+                       help="check only these original transaction IDs instead of the backup's history")
+    check.add_argument("--receipt", type=hex_digest, help="check which matching outputs a confirmed ZAP transaction spent")
+    check.add_argument("--details", action="store_true", help="include the original outpoints in this private report")
     new = sub.add_parser("new", help="create an encrypted key and print its receiving address")
     new.add_argument("--level", type=int, choices=KEY_BYTES, help="signature profile; default 65")
     receive = sub.add_parser("receive", help="derive the receiving address from an existing or restored key")
@@ -196,6 +205,12 @@ def main():
     pay.add_argument("--media-type", default="application/octet-stream")
     pay.add_argument("--submit", action="store_true", help="broadcast to the verified local research chain")
     args = p.parse_args()
+    if args.cmd == "check-maza":
+        if args.passphrase_stdin:
+            p.error("The read-only check never takes a passphrase")
+        from fork_check import check_backup
+        print(json.dumps(check_backup(args), indent=2))
+        return
     if args.cmd == "seal":
         print(seal(args.age, args.recipient_file, args.input, args.output, asset_instruction=args.asset_instruction))
         return

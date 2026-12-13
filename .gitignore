@@ -114,6 +114,7 @@ qa/pull-tester/test.*/*
 !src/leveldb*/Makefile
 
 /doc/doxygen/
+/contrib/pqregtest/maza-records
 
 libbitcoinconsensus.pc
 contrib/devtools/split-debug.sh
