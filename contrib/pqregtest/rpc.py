@@ -83,8 +83,11 @@ class LocalRPC:
             raise ValueError("Expected the MAZA PQ research chain")
         return info
 
+    def _cookie(self):
+        return research_cookie(self.data)
+
     def rpc(self, method, *params):
-        auth = "Basic " + base64.b64encode(research_cookie(self.data)).decode("ascii")
+        auth = "Basic " + base64.b64encode(self._cookie()).decode("ascii")
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=60)
         try:
             conn.request("POST", "/", json.dumps(dict(method=method, params=params, id=1)),

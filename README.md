@@ -10,6 +10,8 @@
 
 **Source for the running fork** · [`99cb61e668716faa433374c2f3674ca10487459e`](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) ([PR #27](https://github.com/curiousbank/maza-rust-lab/pull/27)). The [network record](doc/zap-network.md) identifies the observed build and explains what you can check independently. Follow that commit for the deployed code. The default branch and the commands below are for development and isolated testing.
 
+**Have a MAZA backup?** [Check inherited ZAP locally](doc/zap-check-maza.md). This experimental Linux tool reads public record names from a backup and checks the original outputs against your own indexed ZAP node. It cannot sign or send. Never upload your wallet.
+
 ## Research lab
 
 The lab explores how a Pinball ticket or collectible can change hands. [Follow a test transfer](https://maza.cash/examples/zap-handoff#one-payu) or [read the asset protocol](doc/pinball-assets.md). These examples use a separate test ledger. [Join Pinball](https://313.cash/go) · [Request a remint](https://313.cash/wallet/zap/remints)
