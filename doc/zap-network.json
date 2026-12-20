@@ -12,7 +12,7 @@
     "hash": "cacc9ef8aac033e321ec25df5137481b7dc6a2f4fcede10eb2caf913e9cdbbef"
   },
   "observed_build": {
-    "date_utc": "2026-12-12",
+    "date_utc": "2026-12-20",
     "scope": "SUN producer and local validator",
     "commit": "99cb61e668716faa433374c2f3674ca10487459e",
     "tree": "989f83efa001e8d9e65a35b0a7ce6e781bb3d260",

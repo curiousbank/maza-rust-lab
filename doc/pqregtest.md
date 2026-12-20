@@ -1,4 +1,6 @@
-# Running the Pinball Protocols MAZA experiment
+# Run a private ZAP test network
+
+These steps use the isolated `-zapcpu` lab. For live ZAP, check the [fork boundary and observed build](zap-network.md). Keep data directories and signing keys separate.
 
 Use a dedicated data directory. The native chain ID is `zapcpu` and the genesis hash is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. The default mode has no peers. Start the node with `-pqtor` to opt into Tor v3 peering. The examples use loopback cookie RPC and disposable test coins.
 
@@ -191,6 +193,6 @@ The witness contains exactly the raw FIPS 204 signature and raw public key, in t
 
 For an independent wallet implementation, reproduce every public fixture in [vectors.json](../contrib/pqregtest/vectors.json), verify the signatures with a maintained FIPS 204 library, and compare the resulting address, digest, txid, witness txid and decoded record with the reference node. The keys in the fixtures are public and the outpoints are synthetic. Signatures may differ on re-signing; verification of the supplied bytes should be deterministic. A port to another chain needs its own activation rules, address prefix, genesis-bound signature contexts, fee/resource limits and downgrade tests.
 
-## Before a public network could adopt this
+## Porting the lab to another network
 
 Public MAZA still uses its existing signature rules. The experimental chain has easy mining and no economic security. A public deployment needs a coordinated consensus upgrade, independently reviewed signing and recovery software, measured validation budgets, wallet and exchange interoperability, and a migration plan for existing outputs. Installing this fork cannot protect an existing mainnet balance. The tested surface is the headless node and terminal wallet. The prototype has received source review and functional tests, not a comprehensive security audit.
