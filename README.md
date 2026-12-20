@@ -1,34 +1,43 @@
-# Quantum Pinball · ZAP CPU network
-
-**Explorer and archives** · [maza.cash](https://maza.cash/) · [ZAQ blocks](https://maza.cash/#zaq-blocks) · [ZAP blocks](https://maza.cash/#zap-blocks)
+# Quantum Pinball · ZAP
 
 <a href="https://maza.cash/"><img src="doc/images/quantum-pinball.webp" width="128" height="128" alt="Quantum Pinball"></a>
 
-## What we’re building on ZAP
+**[Explore ZAP](https://maza.cash/#zap-blocks)** · [Check the fork](doc/zap-network.md) · [Play Block Snake](https://maza.cash/#block-snake) · [MAZA256](https://mazacoin.org/) · [ZAQ archive](https://maza.cash/#zaq)
 
-ZAP is an experiment built on MAZA. We’re exploring how something you create on Pinball, like a concert ticket or a collectible, can change hands. You can already [follow a test transfer](https://maza.cash/examples/zap-handoff#one-payu) from one person to another.
+ZAP is a CPU-mined fork of MAZA256. Both chains share the same history through [block 4,510,630](https://maza.cash/api/lookup/maza/4510630). The first independent [ZAP block, 4,510,631](https://maza.cash/api/blocks/zap/4510631), points to that shared block. Each chain now records its own payments and mining rewards.
 
-[Join Pinball](https://313.cash/go) and bring an idea of your own. If you already own a THING or EXTRA, you can [request a free remint](https://313.cash/wallet/zap/remints) while we prepare public ZAP transfers.
+If you controlled an unspent output worth 12 MAZA at the split, you started with 12 ZAP on the fork. Spending those ZAP leaves your MAZA untouched. A new MAZA payment today adds nothing to the ZAP balance.
 
-## Project and network
+## Choose a network
 
-**Maza Sovereign Integrations** brings ZAP and ZAQ together under Quantum Pinball (QP). The original shared ZAP test chain ended at block 564. Public mining is paused while we verify the MAZA history for the new chain. [Explore the archive](https://maza.cash/#zap-blocks) · [Run a private test rig](doc/cpu.md#run-a-local-farm) · [Read the asset protocol](doc/pinball-assets.md).
+| | Live ZAP | Private CPU lab |
+| --- | --- | --- |
+| Node selector | `-zap` in the [observed release source](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) | `-zapcpu` |
+| History | MAZA256 through the split, then ZAP blocks | Separate genesis and disposable coins |
+| ML-DSA-65 address | `pb…` or `zap1z…` | `pbt…` or `zapcpu1z…` |
+| Local RPC / Tor v3 peer port | 33443 / 33444 | 31443 / 31444 |
 
-[Quantum Pinball on Pinball](doc/maza-cash.md) describes the proposed MAZA256 split, ZAP receiving addresses, POWOWPAY currency selection and separately funded airdrops.
+**Keys.** A [Pinball address](doc/pb-address.md) and its standard spelling identify the same output. New ML-DSA outputs use post-quantum signatures. Inherited outputs keep their original spending conditions, including classical keys. Signatures leave transaction data public. Never send someone a wallet backup or seed to check a balance.
 
-A public development fork. Its Git parent is the [offline MAZA Core 0.16.4 quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1). Use that repository for the smallest comparison with upstream. This fork carries forward the [reviewed Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0) and runs the ZAP CPU network.
+On 20 December 2026, the SUN producer and local validator matched the recorded ZAP executable. [Verify the block hashes and build](doc/zap-network.md) or [watch ZAP airdrops](https://313.cash/thumper/coop/zap).
 
-The terminal wallet creates receiving addresses, backs keys with encrypted PKCS#8 files, and signs payments. One payment can carry a public message, a file, or a message encrypted to a Pinball inbox. Each holds up to 4 KiB of original content. The transaction ID locates it after confirmation. Run a single node offline, or connect consenting testers through Tor v3 onion services. **Use disposable coins on the research chain.** Public MAZA still uses its existing consensus rules.
+**Source for the running fork** · [`99cb61e668716faa433374c2f3674ca10487459e`](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) ([PR #27](https://github.com/curiousbank/maza-rust-lab/pull/27)). The [network record](doc/zap-network.md) identifies the observed build and explains what you can check independently. Follow that commit for the deployed code. The default branch and the commands below are for development and isolated testing.
 
-## Run a private test
+## Research lab
 
-Use `-zapcpu` and a fresh data directory for the isolated ledger. Its genesis is `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. Wallet addresses begin with `zapcpu1`. The default loopback RPC port is 31443, and the optional Tor v3 peer port is 31444. Each block uses MinotaurX CPU proof of work with a two-minute target. The disposable coins have no peg or redemption against MAZA.
+The lab explores how a Pinball ticket or collectible can change hands. [Follow a test transfer](https://maza.cash/examples/zap-handoff#one-payu) or [read the asset protocol](doc/pinball-assets.md). These examples use a separate test ledger. [Join Pinball](https://313.cash/go) · [Request a remint](https://313.cash/wallet/zap/remints)
 
-To test together, exchange your own Tor v3 peer addresses. [Setup and wallet commands](doc/pqregtest.md).
+### Run a private test
+
+Start with a fresh data directory, disposable coins and `-zapcpu`. Check the genesis hash before testing. It should be `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8`. The [lab guide](doc/pqregtest.md#build-and-run) walks through building the node, creating a wallet and making a test payment. Keep lab data and keys separate from live funds.
+
+- [Run local validators](doc/cpu.md#run-a-local-farm) or [connect test nodes over Tor v3](doc/pqregtest.md#tor-v3-peering).
+- [Write an inscription](doc/pqregtest.md#messages-and-inscriptions) or [encrypt a message for a Pinball inbox](doc/pqregtest.md#pinball-inbox).
+- [Check a signed transfer](doc/pinball-assets.md#encrypted-registration-and-transfer) of a Thing or Extra against its encrypted terms.
 
 ## Choose a signature profile
 
-Choose when creating a key. Its address commits to the required profile. Each new payment can go to an address at any of the three levels. Choosing a new level creates a new key and address. The passphrase encrypting the key file is a separate setting.
+The wallet creates a new key and address for the chosen profile. The receiving address commits to the profile required to spend those coins. The key file has a separate passphrase.
 
 | Wallet choice | NIST target category | Public key | Signature | Bytes carried per input¹ |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,85 +45,12 @@ Choose when creating a key. Its address commits to the required profile. Each ne
 | **ML-DSA-65 · balanced (default)** | **3** | **1,952** | **3,309** | **5,261** |
 | ML-DSA-87 · highest ML-DSA category | 5 | 2,592 | 4,627 | 7,219 |
 
-¹ Raw witness key plus signature, before encoding overhead. A transaction with several inputs pays this cost for each. ML-DSA-87 costs about 37% more bytes per input than 65. The category describes the signature primitive. Key commitments and transaction digests in this experiment are 256-bit hashes. Tor v3 uses a separate Ed25519 service identity. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Encoding sizes in RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html#appendix-B)
+¹ Raw witness key plus signature, before encoding overhead. A transaction with several inputs pays this cost for each. ML-DSA-87 costs about 37% more bytes per input than 65. These categories describe the signature algorithm. Transaction digests and key commitments use 256-bit hashes. Tor v3 has a separate Ed25519 service identity. [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) · [Encoding sizes in RFC 9881](https://www.rfc-editor.org/rfc/rfc9881.html#appendix-B)
 
-## Try it
+## Where Rust fits
 
-[Build the node and run the wallet](doc/pqregtest.md#build-and-run) · [Send and read an inscription](doc/pqregtest.md#messages-and-inscriptions) · [Seal and look up an inbox message](doc/pqregtest.md#pinball-inbox) · [Connect two nodes over Tor](doc/pqregtest.md#tor-v3-peering) · [Pinball Signals and asset handoffs](doc/pinball-assets.md)
+Rust handles the daemon entry point, CPU proof of work, difficulty, rewards, Merkle proofs and parts of transaction parsing and validation. The inherited MAZA Core code handles peer connections, database access, script execution and RPC. The Python terminal wallet signs through OpenSSL. See the [Rust node tests](doc/pqregtest.md#rust-node) and [offline record reader](doc/pqregtest.md#rust-record-reader).
 
-On the research chain, a Pinball app can register a Thing or an Extra and follow its ownership through signed transfers. It can decrypt the proposed terms using an authorized inbox and check them against the confirmed spend. [Try encrypted asset registration and transfer](doc/pinball-assets.md#encrypted-registration-and-transfer)
+## Project and license
 
-The default branch contains the active ZAP implementation. GitHub’s language chart measures source bytes across the repository, including the inherited native code.
-
-The ZAP daemon starts in Rust. Rust validates CPU proof of work, calculates difficulty and block rewards, and builds the transaction and witness Merkle trees used to check blocks. Rust also reads transaction data from peers and disk, builds light-client transaction proofs, decodes Script instructions, checks signature and public-key encodings, assembles witness signature preimages, counts signature operations, checks transaction lock times, encodes and decodes wallet addresses, and encodes amounts and scripts for the UTXO database. MAZA Core still handles Tor peers, database access, script execution and the wallet and explorer RPCs. The existing hash and ML-DSA implementations supply the cryptographic primitives. The Python wallet signs through OpenSSL. An offline Rust reader decodes public inscription records and exports sealed envelopes. [Build and verify the Rust node](doc/pqregtest.md#rust-node) · [Run the record reader](doc/pqregtest.md#rust-record-reader) · [MAZA Core 0.16.4 baseline](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430)
-
-## Upstream project notes
-
-We are reorganizing this code so that it:
-1) is directly forked from it's bitcoin source
-2) produces proper gitian-builds
-3) moves all significant deviations from bitcoin out of the main code so differences betwee MAZA and BTC are clear
-4) provides a proper testnet environment
-
-
-Maza Core integration/staging tree
-=====================================
-
-What is MAZA?
-----------------------
-
-MAZA Core is the full node software that makes up the backbone of the MAZA network.
-
-License
--------
-
-MAZA Core is released under the terms of the MIT license. See [COPYING](COPYING) for more
-information or see https://opensource.org/licenses/MIT.
-
-Development Process
--------------------
-
-The `master` branch is regularly built and tested, but is not guaranteed to be
-completely stable. [Tags](https://github.com/mazacoin/maza/tags) are created
-regularly to indicate new official, stable release versions of MAZA Core.
-
-The contribution workflow is described in [CONTRIBUTING.md](CONTRIBUTING.md).
-
-The developer [mailing list](https://groups.google.com/forum/#!forum/maza-dev)
-should be used to discuss complicated or controversial changes before working
-on a patch set.
-
-Developer IRC can be found on Freenode at #maza-dev.
-
-Testing
--------
-
-Testing and code review is the bottleneck for development; we get more pull
-requests than we can review and test on short notice. Please be patient and help out by testing
-other people's pull requests, and remember this is a security-critical project where any mistake might cost people
-lots of money.
-
-### Automated Testing
-
-Developers are strongly encouraged to write [unit tests](src/test/README.md) for new code, and to
-submit new unit tests for old code. Unit tests can be compiled and run
-(assuming they weren't disabled in configure) with: `make check`. Further details on running
-and extending unit tests can be found in [/src/test/README.md](/src/test/README.md).
-
-There are also [regression and integration tests](/test), written
-in Python, that are run automatically on the build server.
-These tests can be run (if the [test dependencies](/test) are installed) with: `test/functional/test_runner.py`
-
-The Travis CI system makes sure that every pull request is built for Windows, Linux, and OS X, and that unit/sanity tests are run automatically.
-
-### Manual Quality Assurance (QA) Testing
-
-Changes should be tested by somebody other than the developer who wrote the
-code. This is especially important for large or high-risk changes. It is useful
-to add a test plan to the pull request description if testing the changes is
-not straightforward.
-
-Translations
-------------
-
-Any translation corrections or expansions are welcomed as GitHub pull requests.
+This repository builds on [MAZA Core 0.16.4](https://github.com/MazaCoin/maza/tree/03e8f72746757b603d9855d3130cbffcd5100430), the [quantum reference](https://github.com/curiousbank/maza-post-quantum/releases/tag/quantum-0.16.4-lab.1) and the [Tor and records experiment](https://github.com/curiousbank/maza-post-quantum/releases/tag/pq-lab-v0.2.0). See the [MIT license](COPYING), [contribution guide](CONTRIBUTING.md) and [native test instructions](src/test/README.md).

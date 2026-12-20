@@ -1,6 +1,6 @@
 # Quantum Pinball · ZAP CPU network
 
-ZAP is one of two independent educational ledgers in Maza Sovereign Integrations. The native coin pays the producer of an accepted block. Each chain validates its own work, keeps its own supply and uses its own address and signature domain. Neither test coin has a peg or redemption promise against MAZA.
+These commands run **`-zapcpu`**, a private network with disposable coins and its own genesis. For the live shared-history fork, see the [ZAP network record](zap-network.md). ZAQ is archived.
 
 ## Run a local farm
 
@@ -17,7 +17,7 @@ Press **↑** or **+** to start another validator, **↓** or **−** to stop on
 
 ## Test with a second rig
 
-The original public test chain ended at block 564. Public ZAP mining is paused while the new chain’s MAZA history is verified. You can mine disposable coins on your own CPU or test with a friend now.
+The original public ZAP test chain ended at block 564. The [live explorer](https://maza.cash/#zap-blocks) follows the fork after MAZA256 block 4,510,630. For this exercise, compare your private tip only with your lab partner.
 
 Use a fresh data directory and an existing Tor SOCKS5 client on loopback. Set `ZAP_TEST_PEER` to the [Tor v3 address your test partner shares with you](pqregtest.md#tor-v3-peering). This starts your node in the foreground:
 
@@ -54,7 +54,7 @@ python3 contrib/pqregtest/cpu.py mine --datadir "$HOME/.local/share/qp/zapcpu" -
 
 `getcpuinfo HEIGHT` returns the native block subsidy in payus (100,000,000 per coin). The research chain follows MAZA's base proof-of-work issuance. Its zero-value genesis and CPU-only block rules exclude legacy Hive bonuses. Earlier shared blocks paid an unspendable fixture script. On a private test rig you can select your own test address. A producer earns a reward when its block is accepted on the valid chain with the most work. Running more processes on the same CPU does not by itself earn extra rewards. MinotaurX favors CPUs, although a block cannot identify the hardware that produced it. A young network with few independent miners can be reorganized.
 
-Existing ZAP/ZAQ experimental histories and MAZA mainnet use different genesis blocks. Start these CPU nodes with fresh data. Keep the former network data if historical access is needed.
+Keep a separate data directory for each private node. The live ZAP fork shares MAZA256’s genesis, while this lab starts from its own.
 
 ## Verification
 

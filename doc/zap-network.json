@@ -1,0 +1,21 @@
+{
+  "name": "zap",
+  "chainid": "3219f15d1402299a6604242d8543ce057895440cf589c9af14ad83a8b95a3051",
+  "genesis": "00000c7c73d8ce604178dae13f0fc6ec0be3275614366d44b1b4b5c6e238c60c",
+  "parent": {
+    "name": "maza",
+    "height": 4510630,
+    "hash": "f046ea16ab61ba9df91393700b482d751de65121ea5909692b3241d4808512be"
+  },
+  "first_child": {
+    "height": 4510631,
+    "hash": "cacc9ef8aac033e321ec25df5137481b7dc6a2f4fcede10eb2caf913e9cdbbef"
+  },
+  "observed_build": {
+    "date_utc": "2026-12-20",
+    "scope": "SUN producer and local validator",
+    "commit": "99cb61e668716faa433374c2f3674ca10487459e",
+    "tree": "989f83efa001e8d9e65a35b0a7ce6e781bb3d260",
+    "mazad_sha256": "ba95bdccad5203227baaad9cfb47053d3776a556c0d9952931c209a52d346d59"
+  }
+}
