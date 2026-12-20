@@ -41,16 +41,35 @@ curl -q -fsS --max-time 20 https://maza.cash/api/blocks/zap/4510631 |
 
 Both results should be `true`. Both requests use one explorer. For independent verification compare `getblockhash 0` and `getblockhash 4510630` on separate MAZA256 and ZAP nodes. On the ZAP node, compare `getblockhash 4510631` and the [`getblockchaininfo` fields](https://github.com/curiousbank/maza-rust-lab/blob/99cb61e668716faa433374c2f3674ca10487459e/src/rpc/blockchain.cpp#L1284-L1291) `chain` (`zap`), `chainid`, `parentheight` and `parenthash` with the record. A header comparison alone cannot validate all intervening work or the UTXO set.
 
-## Observed build on 12 December 2026
+## Observed build on 20 December 2026
 
-The operator’s deployment record identifies [commit `99cb61e668716faa433374c2f3674ca10487459e`](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) from [PR #27](https://github.com/curiousbank/maza-rust-lab/pull/27). Older snapshots describe an earlier development stage. Use the pinned commit when reading the fork implementation.
+The operator’s deployment record identifies [commit `99cb61e668716faa433374c2f3674ca10487459e`](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) from [PR #27](https://github.com/curiousbank/maza-rust-lab/pull/27). Both active SUN processes used the live `-zap` selector and matched the recorded executable digest. The two processes run on the same host. They cannot establish what independent peers run.
 
 | Artifact | Identifier |
 | --- | --- |
 | Git source tree | `989f83efa001e8d9e65a35b0a7ce6e781bb3d260` |
 | Running `mazad` SHA-256, SUN producer and local validator | `ba95bdccad5203227baaad9cfb47053d3776a556c0d9952931c209a52d346d59` |
 
-In a checkout containing the commit, run `git rev-parse 99cb61e668716faa433374c2f3674ca10487459e^{tree}` to compare the tree ID. Compare a copy of the executable with `sha256sum mazad` on Linux or `shasum -a 256 mazad` on macOS. The digest identifies those observed executable bytes. Reproducible compilation, independent binary attestation and the versions running on other peers remain unverified.
+From the repository root, run this with Git and jq to check the source tree and compare your checkout with the observed build. A missing commit in a shallow clone is inconclusive. The comparison excludes only the README and files under `doc/`.
+
+```bash
+set -euo pipefail
+revision=$(jq -er '.observed_build.commit' doc/zap-network.json)
+expected=$(jq -er '.observed_build.tree' doc/zap-network.json)
+test "$(git rev-parse --verify "${revision}^{tree}")" = "$expected"
+git diff --stat "$revision" HEAD -- . ':(exclude)README.md' ':(exclude)doc/**'
+```
+
+No diff output means the committed files outside the documentation match. This comparison excludes local edits, generated files and build dependencies. On Linux, run `sha256sum mazad` on a copy of the executable, or `shasum -a 256 mazad` on macOS. A matching digest identifies those bytes. Reproducible compilation and independent binary attestation remain unverified.
+
+### Keep the two networks separate
+
+The [deployed node](https://github.com/curiousbank/maza-rust-lab/tree/99cb61e668716faa433374c2f3674ca10487459e) selects the shared-history network with `-zap`. Its terminal wallet takes `--network zap` before the subcommand. The wallet defaults to the disposable lab. Use distinct data directories. Keep RPC on loopback and forward only the peer port to a Tor v3 onion service if you enable peering.
+
+| Network | Local RPC | Peer port | Genesis |
+| --- | ---: | ---: | --- |
+| Live `-zap` | 33443 | 33444 | Shared with MAZA256 |
+| Private `-zapcpu` | 31443 | 31444 | `0326cfc6e826b50a4d3012f8d98f5620da13c5badf00966154de43c2339796d8` |
 
 ## Signature scope
 
