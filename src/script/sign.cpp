@@ -4,6 +4,8 @@
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
 #include <script/sign.h>
+#include <chainparams.h>
+#include <crypto/pqregtest.h>
 
 #include <key.h>
 #include <keystore.h>
@@ -20,6 +22,8 @@ TransactionSignatureCreator::TransactionSignatureCreator(const CKeyStore* keysto
 bool TransactionSignatureCreator::CreateSig(std::vector<unsigned char>& vchSig, const CKeyID& address, const CScript& scriptCode, SigVersion sigversion) const
 {
     CKey key;
+    const auto& params = Params().GetConsensus();
+    if (!txTo->HasExpectedDomain(params, params.zapParentHeight + 1)) return false;
     if (!keystore->GetKey(address, key))
         return false;
 
@@ -308,9 +312,25 @@ static Stacks CombineSignatures(const CScript& scriptPubKey, const BaseSignature
 {
     switch (txType)
     {
+    case TX_WITNESS_UNKNOWN: {
+        int version;
+        std::vector<unsigned char> program;
+        if (Params().GetConsensus().IsZapNetwork() && scriptPubKey.IsWitnessProgram(version, program) &&
+            version == MAZA_PQ_WITNESS_VERSION && maza_pqregtest_profile(program.data(), program.size())) {
+            // Native ML-DSA signing is external. Preserve a completed witness
+            // when a second signer fills other inputs in the same transaction.
+            if (sigs1.witness.empty()) return sigs2;
+            if (sigs2.witness.empty()) return sigs1;
+            CScriptWitness candidate;
+            candidate.stack = sigs2.witness;
+            if (VerifyScript({}, scriptPubKey, &candidate, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS | SCRIPT_VERIFY_PQREGTEST, checker))
+                return sigs2;
+            return sigs1;
+        }
+        return sigs1.script.size() >= sigs2.script.size() ? sigs1 : sigs2;
+    }
     case TX_NONSTANDARD:
     case TX_NULL_DATA:
-    case TX_WITNESS_UNKNOWN:
         // Don't know anything about this, assume bigger one is correct:
         if (sigs1.script.size() >= sigs2.script.size())
             return sigs1;

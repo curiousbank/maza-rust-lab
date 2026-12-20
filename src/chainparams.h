@@ -25,6 +25,18 @@ struct CCheckpointData {
     MapCheckpoints mapCheckpoints;
 };
 
+/** Last parent block accepted by a sealed, read-only historical replay. */
+struct ParentHistoryLimit {
+    int height;
+    uint256 block;
+
+    bool Allows(int candidateHeight, const uint256& candidateHash) const
+    {
+        return candidateHeight >= 0 && (candidateHeight < height ||
+               (candidateHeight == height && candidateHash == block));
+    }
+};
+
 struct ChainTxData {
     int64_t nTime;
     int64_t nTxCount;
@@ -72,11 +84,13 @@ public:
     const std::string& Bech32HRP() const { return bech32_hrp; }
     const std::vector<SeedSpec6>& FixedSeeds() const { return vFixedSeeds; }
     const CCheckpointData& Checkpoints() const { return checkpointData; }
+    const ParentHistoryLimit* ParentImportLimit() const { return parentImportLimit; }
     const ChainTxData& TxData() const { return chainTxData; }
     void UpdateVersionBitsParameters(Consensus::DeploymentPos d, int64_t nStartTime, int64_t nTimeout);
 protected:
     CChainParams() {}
 
+    const ParentHistoryLimit* parentImportLimit{nullptr};
     Consensus::Params consensus;
     CMessageHeader::MessageStartChars pchMessageStart;
     int nDefaultPort;

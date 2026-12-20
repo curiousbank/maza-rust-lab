@@ -627,7 +627,7 @@ const fs::path &GetDataDir(bool fNetSpecific)
         }
     } else {
         path = GetDefaultDataDir();
-        path += "-zapcpu";
+        path += gArgs.GetBoolArg("-zap", false) ? "-zap" : "-zapcpu";
     }
     if (fNetSpecific)
         path /= BaseParams().DataDir();
@@ -659,12 +659,12 @@ fs::path GetConfigFile(const std::string& confPath)
 
 void ArgsManager::ReadConfigFile(const std::string& confPath)
 {
-    if (!GetBoolArg("-zapcpu", false))
-        throw std::runtime_error("Select -zapcpu explicitly before loading configuration");
+    if (GetBoolArg("-zap", false) == GetBoolArg("-zapcpu", false))
+        throw std::runtime_error("Select one explicit ZAP network before loading configuration");
     const fs::path root = GetDataDir(false);
     if (IsArgSet("-conf") || fs::exists(root / BITCOIN_CONF_FILENAME) ||
         fs::exists(root / "blocks") || fs::exists(root / "chainstate") || fs::exists(root / "wallet.dat"))
-        throw std::runtime_error("Use a dedicated zapcpu directory without a maza.conf or wallet");
+        throw std::runtime_error("Use a dedicated ZAP directory without a maza.conf or wallet");
 }
 
 #ifndef WIN32

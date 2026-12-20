@@ -16,12 +16,14 @@ const std::string CBaseChainParams::TESTNET = "test";
 const std::string CBaseChainParams::REGTEST = "regtest";
 
 const std::string CBaseChainParams::PQREGTEST = MAZA_RESEARCH_NETWORK;
+const std::string CBaseChainParams::ZAP = "zap";
 
 void AppendParamsHelpMessages(std::string& strUsage, bool debugHelp)
 {
     strUsage += HelpMessageGroup(_("Chain selection options:"));
     strUsage += HelpMessageOpt("-zapcpu", _("Use the private ML-DSA research chain (offline by default)."));
-    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on -zapcpu with a loopback P2P listener."));
+    strUsage += HelpMessageOpt("-zap", _("Use the shared-history ZAP fork in its own data directory (offline by default)."));
+    strUsage += HelpMessageOpt("-pqtor", _("Enable Tor v3 peering on the selected network with a loopback P2P listener."));
     strUsage += HelpMessageOpt("-pqpeer=<onion>", _("Dial this v3 onion through local Tor; may be repeated."));
     strUsage += HelpMessageOpt("-pqsocksport=<port>", _("Local Tor SOCKS port on 127.0.0.1 (default 9050)."));
 
@@ -67,6 +69,11 @@ public:
 
 static std::unique_ptr<CBaseChainParams> globalChainBaseParams;
 
+class CBaseZapParams final : public CBaseChainParams {
+public:
+    CBaseZapParams() { nRPCPort = 33443; strDataDir = "zap"; }
+};
+
 const CBaseChainParams& BaseParams()
 {
     assert(globalChainBaseParams);
@@ -75,6 +82,8 @@ const CBaseChainParams& BaseParams()
 
 std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const std::string& chain)
 {
+    if (chain == CBaseChainParams::ZAP)
+        return std::unique_ptr<CBaseChainParams>(new CBaseZapParams());
     if (chain == CBaseChainParams::MAIN)
         return std::unique_ptr<CBaseChainParams>(new CBaseMainParams());
     else if (chain == CBaseChainParams::TESTNET)
@@ -89,17 +98,18 @@ std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const std::string& chain
 
 void SelectBaseParams(const std::string& chain)
 {
-    if (chain != CBaseChainParams::PQREGTEST)
-        throw std::runtime_error("Only the dedicated research network is supported");
+    if (chain != CBaseChainParams::PQREGTEST && chain != CBaseChainParams::ZAP)
+        throw std::runtime_error("Select an explicit ZAP network");
     globalChainBaseParams = CreateBaseChainParams(chain);
 }
 
 std::string ChainNameFromCommandLine()
 {
-    if (!gArgs.GetBoolArg("-zapcpu", false) || gArgs.GetBoolArg("-testnet", false) ||
+    const bool funded = gArgs.GetBoolArg("-zap", false);
+    if (funded == gArgs.GetBoolArg("-zapcpu", false) || gArgs.GetBoolArg("-testnet", false) ||
         gArgs.GetBoolArg("-mazapb", false) || gArgs.GetBoolArg("-mazaqr", false) ||
         gArgs.GetBoolArg("-regtest", false) || gArgs.GetBoolArg("-pqregtest", false) ||
         gArgs.GetBoolArg("-zaqcpu", false))
-        throw std::runtime_error("This binary requires -zapcpu alone as its chain selector");
-    return CBaseChainParams::PQREGTEST;
+        throw std::runtime_error("Select exactly one ZAP network: -zap or -zapcpu");
+    return funded ? CBaseChainParams::ZAP : CBaseChainParams::PQREGTEST;
 }
