@@ -1,0 +1,15 @@
+#!/bin/bash
+# Build from this pinned release in a fresh local directory. No system installation.
+set -euo pipefail
+umask 077
+if [[ "$UID" = 0 || "$EUID" != "$UID" ]]; then exit 1; fi
+cd "$(dirname -- "$0")"
+if [[ -e build-live || -L build-live ]]; then echo 'Use a fresh copy under your own non-root account.' >&2; exit 1; fi
+export LC_ALL=C
+./autogen.sh
+mkdir build-live
+cd build-live
+../configure --enable-zap-rust --disable-wallet --without-gui --disable-bench --disable-tests --without-miniupnpc --without-zmq --disable-shared CXXFLAGS="-O1 -g0" CFLAGS="-O1 -g0"
+make -j2 -C src mazad maza-cli
+./src/mazad -version | sed -n '1,3p'
+echo "Built ZAP in build-live/src. No wallet, peer or miner started."
